@@ -2,7 +2,7 @@
    Defterim — Çevrimdışı PWA Service Worker (Network-First + Cache Fallback)
    ========================================================================== */
 
-const CACHE_NAME = 'defterim-pwa-v4';
+const CACHE_NAME = 'defterim-pwa-v5';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

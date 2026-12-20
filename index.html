@@ -284,7 +284,7 @@
 
             <div class="pharmacy-stat-card">
               <div class="ph-stat-info">
-                <div class="ph-stat-label">Yaklaşan Rapor (7 Gün)</div>
+                <div class="ph-stat-label">Bekleyen Rapor</div>
                 <div class="ph-stat-value" id="statRapor">0</div>
               </div>
               <span class="ph-stat-badge ph-tone-danger">Kontrol Gerekli</span>
@@ -309,6 +309,9 @@
             </button>
             <button type="button" class="ph-subtab-btn" data-ph-tab="notlar" role="tab" aria-selected="false">
               Gün & Devir Notları
+            </button>
+            <button type="button" class="ph-subtab-btn" data-ph-tab="takas" role="tab" aria-selected="false">
+              Takas Görevleri
             </button>
           </div>
 
@@ -345,6 +348,10 @@
                   </select>
                 </div>
                 <div class="form-group">
+                  <label for="rTarih">Girilecek Tarih</label>
+                  <input type="date" id="rTarih" class="form-input" />
+                </div>
+                <div class="form-group">
                   <label for="rUcretDurum">Ücret Durumu</label>
                   <select id="rUcretDurum" class="form-select">
                     <option value="Alınmadı">Alınmadı</option>
@@ -367,8 +374,20 @@
 
             <div class="ph-card">
               <div class="ph-card-header ph-header-controls">
-                <h3>Reçete Listesi</h3>
+                <div>
+                  <h3>Haftalık Reçete Listesi</h3>
+                  <div class="recete-week-label" id="receteWeekLabel"></div>
+                </div>
                 <div class="ph-toolbar">
+                  <div class="week-nav-controls recete-week-bar">
+                    <button type="button" class="icon-pill-btn" id="recetePrevWeekBtn" title="Önceki Hafta" aria-label="Önceki Hafta">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    </button>
+                    <button type="button" class="today-jump-btn" id="receteTodayWeekBtn">Bu Hafta</button>
+                    <button type="button" class="icon-pill-btn" id="receteNextWeekBtn" title="Sonraki Hafta" aria-label="Sonraki Hafta">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </button>
+                  </div>
                   <div class="segmented-pills" id="receteStatusPills">
                     <button type="button" class="seg-pill active" data-rec-status="all">Tümü</button>
                     <button type="button" class="seg-pill" data-rec-status="Bekliyor">Bekliyor</button>
@@ -379,22 +398,7 @@
                 </div>
               </div>
 
-              <div class="ph-table-wrap">
-                <table class="ph-table">
-                  <thead>
-                    <tr>
-                      <th>Hasta</th>
-                      <th>Reçete No</th>
-                      <th>Kurum</th>
-                      <th>Ücret</th>
-                      <th>Açıklama</th>
-                      <th>Durum</th>
-                      <th style="text-align:right;">İşlem</th>
-                    </tr>
-                  </thead>
-                  <tbody id="receteTableBody"></tbody>
-                </table>
-              </div>
+              <div class="recete-weekly-grid" id="receteWeeklyGrid"></div>
             </div>
           </div>
 
@@ -410,12 +414,13 @@
                   <input type="text" id="rpHasta" class="form-input" required placeholder="Örn: Ayşe Demir" />
                 </div>
                 <div class="form-group">
-                  <label for="rpIlac">İlaç / Etkin Madde *</label>
-                  <input type="text" id="rpIlac" class="form-input" required placeholder="Örn: Diyabet / Tansiyon raporu" />
-                </div>
-                <div class="form-group">
-                  <label for="rpTarih">Rapor Bitiş Tarihi *</label>
-                  <input type="date" id="rpTarih" class="form-input" required />
+                  <label for="rpGrup">Rapor Grubu *</label>
+                  <select id="rpGrup" class="form-select">
+                    <option value="A Grubu">A Grubu</option>
+                    <option value="B Grubu">B Grubu</option>
+                    <option value="C Grubu">C Grubu</option>
+                    <option value="Diğer">Diğer</option>
+                  </select>
                 </div>
                 <div class="form-group">
                   <label for="rpNot">Not</label>
@@ -433,11 +438,13 @@
                 <div class="ph-toolbar">
                   <div class="segmented-pills" id="raporFilterPills">
                     <button type="button" class="seg-pill active" data-rap-filter="all">Tümü</button>
-                    <button type="button" class="seg-pill" data-rap-filter="soon">Yaklaşan (≤7 Gün)</button>
+                    <button type="button" class="seg-pill" data-rap-filter="A Grubu">A Grubu</button>
+                    <button type="button" class="seg-pill" data-rap-filter="B Grubu">B Grubu</button>
+                    <button type="button" class="seg-pill" data-rap-filter="C Grubu">C Grubu</button>
                     <button type="button" class="seg-pill" data-rap-filter="pending">Bekleyen</button>
                     <button type="button" class="seg-pill" data-rap-filter="checked">Kontrol Edildi</button>
                   </div>
-                  <input type="search" id="rpSearch" class="ph-search-input" placeholder="Hasta veya ilaç ara..." />
+                  <input type="search" id="rpSearch" class="ph-search-input" placeholder="Hasta veya grup ara..." />
                 </div>
               </div>
 
@@ -446,9 +453,7 @@
                   <thead>
                     <tr>
                       <th>Hasta</th>
-                      <th>İlaç / Etkin Madde</th>
-                      <th>Bitiş Tarihi</th>
-                      <th>Kalan Süre</th>
+                      <th>Grup</th>
                       <th>Not</th>
                       <th>Durum</th>
                       <th style="text-align:right;">İşlem</th>
@@ -491,6 +496,76 @@
                 <input type="search" id="enSearch" class="ph-search-input" placeholder="Notlarda ara..." />
               </div>
               <div class="pharmacy-notes-grid" id="eczaneNotesGrid"></div>
+            </div>
+          </div>
+
+          <!-- ALT PANEL 4: Takas Görevleri -->
+          <div class="ph-panel" id="ph-panel-takas">
+            <div class="ph-card">
+              <div class="ph-card-header">
+                <h3>Yeni Takas Görevi</h3>
+              </div>
+              <form id="takasForm" class="ph-form-grid">
+                <div class="form-group">
+                  <label for="tkEczane">Karşı Eczane *</label>
+                  <input type="text" id="tkEczane" class="form-input" required placeholder="Örn: Merkez Eczanesi" />
+                </div>
+                <div class="form-group">
+                  <label for="tkIlac">İlaç / Adet *</label>
+                  <input type="text" id="tkIlac" class="form-input" required placeholder="Örn: Augmentin 1000 mg (2 kutu)" />
+                </div>
+                <div class="form-group">
+                  <label for="tkTur">İşlem Türü</label>
+                  <select id="tkTur" class="form-select">
+                    <option value="Alınacak">Alınacak</option>
+                    <option value="Verilecek">Verilecek</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="tkTarih">Tarih</label>
+                  <input type="date" id="tkTarih" class="form-input" />
+                </div>
+                <div class="form-group ph-span-full">
+                  <label for="tkNot">Not</label>
+                  <input type="text" id="tkNot" class="form-input" placeholder="Örn: Kurye ile gönderilecek, akşam geri alınacak..." />
+                </div>
+                <div class="ph-form-submit">
+                  <button type="submit" class="btn-primary ph-submit-btn">+ Takas Ekle</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="ph-card">
+              <div class="ph-card-header ph-header-controls">
+                <h3>Takas Listesi</h3>
+                <div class="ph-toolbar">
+                  <div class="segmented-pills" id="takasFilterPills">
+                    <button type="button" class="seg-pill active" data-tk-filter="all">Tümü</button>
+                    <button type="button" class="seg-pill" data-tk-filter="Alınacak">Alınacak</button>
+                    <button type="button" class="seg-pill" data-tk-filter="Verilecek">Verilecek</button>
+                    <button type="button" class="seg-pill" data-tk-filter="pending">Bekleyen</button>
+                    <button type="button" class="seg-pill" data-tk-filter="done">Tamamlanan</button>
+                  </div>
+                  <input type="search" id="tkSearch" class="ph-search-input" placeholder="Eczane veya ilaç ara..." />
+                </div>
+              </div>
+
+              <div class="ph-table-wrap">
+                <table class="ph-table">
+                  <thead>
+                    <tr>
+                      <th style="width:52px;">Durum</th>
+                      <th>Eczane</th>
+                      <th>İlaç / Adet</th>
+                      <th>Tür</th>
+                      <th>Tarih</th>
+                      <th>Not</th>
+                      <th style="text-align:right;">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="takasTableBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
