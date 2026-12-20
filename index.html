@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="sage">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" id="metaThemeColor" content="#F7F5F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Defterim" />
+  <meta name="application-name" content="Defterim" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Defterim — Haftalık Ajanda, Eczane & Not Defteri</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics-compat.js" defer></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- ==================== SOL YAN MENÜ (DEFTER SIRTI) ==================== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-header">
+        <div class="brand-logo">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              <path d="M9 7h6"/>
+              <path d="M9 11h6"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Defterim</h1>
+            <div class="brand-subtitle">Haftalık Ajanda & Eczane</div>
+          </div>
+        </div>
+        <button type="button" class="mobile-sidebar-close" id="mobileSidebarCloseBtn" aria-label="Menüyü Kapat">✕</button>
+      </div>
+
+      <!-- Hızlı Arama -->
+      <div class="sidebar-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="globalSearchInput" placeholder="Görev, reçete veya not ara..." autocomplete="off" />
+      </div>
+
+      <!-- Görünümler -->
+      <div>
+        <div class="nav-section-label">Görünümler</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-btn active" data-view="weekly">
+            <span class="nav-btn-left">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+              </svg>
+              <span>Haftalık Ajanda</span>
+            </span>
+            <span class="nav-badge" id="badgeWeekly">0</span>
+          </button>
+
+          <button type="button" class="nav-btn" data-view="pharmacy">
+            <span class="nav-btn-left">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="5"></rect>
+                <line x1="12" y1="8" x2="12" y2="16"></line>
+                <line x1="8" y1="12" x2="16" y2="12"></line>
+              </svg>
+              <span>Eczane • İş & Proje</span>
+            </span>
+            <span class="nav-badge" id="badgePharmacy">0</span>
+          </button>
+
+          <button type="button" class="nav-btn" data-view="notebook">
+            <span class="nav-btn-left">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+              <span>Not Defteri</span>
+            </span>
+            <span class="nav-badge" id="badgeNotebook">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Kategoriler -->
+      <div>
+        <div class="nav-section-label" style="display:flex;align-items:center;justify-content:space-between;">
+          <span>Etiket & Kategoriler</span>
+          <button type="button" id="addCategoryBtn" class="add-mini-btn" style="font-size:0.66rem;padding:2px 7px;">+ Yeni</button>
+        </div>
+        <div class="category-list" id="sidebarCategoryList"></div>
+      </div>
+
+      <!-- Alt Kısım: Google Bulut Giriş & Soft Tema Seçici -->
+      <div class="sidebar-footer">
+        <div class="google-auth-card" id="googleAuthCard">
+          <!-- Çıkış yapılmış durum -->
+          <div class="google-signed-out" id="googleSignedOutView">
+            <button type="button" class="google-signin-btn" id="googleSignInBtn" title="Verilerini tüm cihazlarında senkronize etmek için Google ile giriş yap">
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+              <span>Google ile Giriş Yap</span>
+            </button>
+          </div>
+
+          <!-- Giriş yapılmış durum -->
+          <div class="google-signed-in ph-hidden" id="googleSignedInView">
+            <div class="google-user-row">
+              <img class="google-avatar" id="googleUserAvatar" alt="Profil" referrerpolicy="no-referrer" />
+              <div class="google-user-meta">
+                <div class="google-user-name" id="googleUserName">Google Hesabı</div>
+                <div class="google-sync-pill" id="googleSyncStatus">Eşitlendi</div>
+              </div>
+              <div class="google-user-actions">
+                <button type="button" class="google-icon-btn" id="googleSyncNowBtn" title="Şimdi eşitle" aria-label="Şimdi eşitle">↻</button>
+                <button type="button" class="google-icon-btn" id="googleSignOutBtn" title="Çıkış yap" aria-label="Çıkış yap">✕</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="theme-picker-row">
+          <span class="theme-picker-label">Soft Palet</span>
+          <div class="theme-swatches" id="themeSwatches">
+            <button type="button" class="theme-swatch swatch-sage active" data-theme-pick="sage" title="Adaçayı & Krem"></button>
+            <button type="button" class="theme-swatch swatch-blush" data-theme-pick="blush" title="Pudra & Gül"></button>
+            <button type="button" class="theme-swatch swatch-lavender" data-theme-pick="lavender" title="Lavanta & Sis"></button>
+            <button type="button" class="theme-swatch swatch-night" data-theme-pick="night" title="Yumuşak Gece"></button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== ANA ÇALIŞMA ALANI ==================== -->
+    <main class="main-workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Menüyü Aç">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <div class="view-title-group">
+            <h2 id="topbarTitle">Haftalık Ajanda</h2>
+            <div class="view-subtitle" id="topbarSubtitle">14 – 20 Aralık 2026</div>
+          </div>
+
+          <!-- Hafta Gezinme Kontrolleri -->
+          <div class="week-nav-controls" id="weekNavControls">
+            <button type="button" class="icon-pill-btn" id="prevWeekBtn" title="Önceki Hafta" aria-label="Önceki Hafta">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <button type="button" class="today-jump-btn" id="todayWeekBtn">Bu Hafta</button>
+            <button type="button" class="icon-pill-btn" id="nextWeekBtn" title="Sonraki Hafta" aria-label="Sonraki Hafta">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+            <div class="date-jump-wrapper" title="Belirli bir tarihe git">
+              <button type="button" class="icon-pill-btn" id="jumpDateBtn" aria-label="Tarihe git">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="progress-pill" id="weeklyProgressPill" title="Haftalık görev tamamlanma oranı">
+            <svg class="progress-ring-svg" viewBox="0 0 36 36">
+              <circle class="progress-ring-bg" cx="18" cy="18" r="14"></circle>
+              <circle class="progress-ring-fill" id="progressRingFill" cx="18" cy="18" r="14" stroke-dasharray="87.96" stroke-dashoffset="87.96"></circle>
+            </svg>
+            <div class="progress-text-group">
+              <span class="progress-percent" id="progressPercentText">%0</span>
+              <span class="progress-label" id="progressCountText">0/0 tamamlandı</span>
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary" id="primaryActionBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span id="primaryActionLabel">Yeni Görev</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="view-scroll-area" id="viewScrollArea">
+        <!-- ==================== GÖRÜNÜM 1: HAFTALIK AJANDA ==================== -->
+        <section class="view-panel active" id="view-weekly">
+          <div class="weekly-ribbon">
+            <!-- Haftanın Ana Odağı -->
+            <div class="ribbon-card">
+              <div class="ribbon-header">
+                <span class="ribbon-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                  </svg>
+                  <span>Haftanın Odağı & Niyeti</span>
+                </span>
+                <span style="font-size:0.7rem;color:var(--text-muted);" id="focusSavedHint">Otomatik kayıt</span>
+              </div>
+              <input
+                type="text"
+                class="focus-input"
+                id="weeklyFocusInput"
+                placeholder="Bu hafta odaklanmak istediğin ana hedef veya not..."
+              />
+            </div>
+
+            <!-- Haftalık Alışkanlık Takibi -->
+            <div class="ribbon-card">
+              <div class="ribbon-header">
+                <span class="ribbon-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                    <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                  </svg>
+                  <span>Haftalık Rutin & Alışkanlıklar</span>
+                </span>
+                <button type="button" class="add-mini-btn" id="addHabitBtn">+ Alışkanlık</button>
+              </div>
+              <div class="habit-list" id="habitListContainer"></div>
+            </div>
+          </div>
+
+          <!-- 7 Gün + Tarihsiz Havuz 8 Kartlık Planlayıcı Izgarası -->
+          <div class="weekly-grid" id="weeklyGrid"></div>
+        </section>
+
+        <!-- ==================== GÖRÜNÜM 2: ECZANE • İŞ & PROJE ==================== -->
+        <section class="view-panel" id="view-pharmacy">
+          <!-- Özet Kartları -->
+          <div class="pharmacy-stats-grid">
+            <div class="pharmacy-stat-card">
+              <div class="ph-stat-info">
+                <div class="ph-stat-label">Bekleyen Reçete</div>
+                <div class="ph-stat-value" id="statRecete">0</div>
+              </div>
+              <span class="ph-stat-badge ph-tone-warning">Tekrar Girilecek</span>
+            </div>
+
+            <div class="pharmacy-stat-card">
+              <div class="ph-stat-info">
+                <div class="ph-stat-label">Alınan Toplam Ücret</div>
+                <div class="ph-stat-value" id="statUcret">0,00 ₺</div>
+              </div>
+              <span class="ph-stat-badge ph-tone-success">Reçete Tahsilat</span>
+            </div>
+
+            <div class="pharmacy-stat-card">
+              <div class="ph-stat-info">
+                <div class="ph-stat-label">Yaklaşan Rapor (7 Gün)</div>
+                <div class="ph-stat-value" id="statRapor">0</div>
+              </div>
+              <span class="ph-stat-badge ph-tone-danger">Kontrol Gerekli</span>
+            </div>
+
+            <div class="pharmacy-stat-card">
+              <div class="ph-stat-info">
+                <div class="ph-stat-label">Aktif Gün Notu</div>
+                <div class="ph-stat-value" id="statEczaneNot">0</div>
+              </div>
+              <span class="ph-stat-badge ph-tone-primary">Eczane Ajanda</span>
+            </div>
+          </div>
+
+          <!-- Alt Sekmeler -->
+          <div class="pharmacy-subtabs" id="pharmacySubtabs" role="tablist">
+            <button type="button" class="ph-subtab-btn active" data-ph-tab="receteler" role="tab" aria-selected="true">
+              Tekrar Girilecek Reçeteler
+            </button>
+            <button type="button" class="ph-subtab-btn" data-ph-tab="raporlar" role="tab" aria-selected="false">
+              Rapor Kontrol
+            </button>
+            <button type="button" class="ph-subtab-btn" data-ph-tab="notlar" role="tab" aria-selected="false">
+              Gün & Devir Notları
+            </button>
+          </div>
+
+          <!-- ALT PANEL 1: Tekrar Girilecek Reçeteler -->
+          <div class="ph-panel active" id="ph-panel-receteler">
+            <div class="ph-card">
+              <div class="ph-card-header">
+                <h3>Yeni Reçete Kaydı</h3>
+              </div>
+              <form id="receteForm" class="ph-form-grid">
+                <div class="form-group">
+                  <label for="rHasta">Hasta Adı Soyadı *</label>
+                  <input type="text" id="rHasta" class="form-input" required placeholder="Örn: Ahmet Yılmaz" />
+                </div>
+                <div class="form-group">
+                  <label for="rNo">Reçete / Barkod No</label>
+                  <input type="text" id="rNo" class="form-input" placeholder="Örn: 2A8F9K1" />
+                </div>
+                <div class="form-group">
+                  <label for="rKurum">Kurum</label>
+                  <select id="rKurum" class="form-select">
+                    <option value="SGK">SGK</option>
+                    <option value="Özel Sigorta">Özel Sigorta</option>
+                    <option value="Ücretli">Ücretli</option>
+                    <option value="Yeşil Kart / Diğer">Yeşil Kart / Diğer</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="rDurum">Durum</label>
+                  <select id="rDurum" class="form-select">
+                    <option value="Bekliyor">Bekliyor</option>
+                    <option value="Girildi">Girildi</option>
+                    <option value="İptal">İptal</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="rUcretDurum">Ücret Durumu</label>
+                  <select id="rUcretDurum" class="form-select">
+                    <option value="Alınmadı">Alınmadı</option>
+                    <option value="Alındı">Alındı</option>
+                  </select>
+                </div>
+                <div class="form-group ph-hidden" id="rUcretTutarWrap">
+                  <label for="rUcretTutar">Alınan Tutar (TL) *</label>
+                  <input type="number" id="rUcretTutar" class="form-input" min="0" step="0.01" placeholder="Örn: 150.00" />
+                </div>
+                <div class="form-group ph-span-full">
+                  <label for="rNot">İlaç / Açıklama</label>
+                  <input type="text" id="rNot" class="form-input" placeholder="Örn: Medula sistem hatası, yarın tekrar denenecek..." />
+                </div>
+                <div class="ph-form-submit">
+                  <button type="submit" class="btn-primary ph-submit-btn">+ Reçete Ekle</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="ph-card">
+              <div class="ph-card-header ph-header-controls">
+                <h3>Reçete Listesi</h3>
+                <div class="ph-toolbar">
+                  <div class="segmented-pills" id="receteStatusPills">
+                    <button type="button" class="seg-pill active" data-rec-status="all">Tümü</button>
+                    <button type="button" class="seg-pill" data-rec-status="Bekliyor">Bekliyor</button>
+                    <button type="button" class="seg-pill" data-rec-status="Girildi">Girildi</button>
+                    <button type="button" class="seg-pill" data-rec-status="İptal">İptal</button>
+                  </div>
+                  <input type="search" id="rSearch" class="ph-search-input" placeholder="Hasta veya reçete ara..." />
+                </div>
+              </div>
+
+              <div class="ph-table-wrap">
+                <table class="ph-table">
+                  <thead>
+                    <tr>
+                      <th>Hasta</th>
+                      <th>Reçete No</th>
+                      <th>Kurum</th>
+                      <th>Ücret</th>
+                      <th>Açıklama</th>
+                      <th>Durum</th>
+                      <th style="text-align:right;">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="receteTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ALT PANEL 2: Rapor Kontrol -->
+          <div class="ph-panel" id="ph-panel-raporlar">
+            <div class="ph-card">
+              <div class="ph-card-header">
+                <h3>Yeni Rapor Takip Kaydı</h3>
+              </div>
+              <form id="raporForm" class="ph-form-grid">
+                <div class="form-group">
+                  <label for="rpHasta">Hasta Adı Soyadı *</label>
+                  <input type="text" id="rpHasta" class="form-input" required placeholder="Örn: Ayşe Demir" />
+                </div>
+                <div class="form-group">
+                  <label for="rpIlac">İlaç / Etkin Madde *</label>
+                  <input type="text" id="rpIlac" class="form-input" required placeholder="Örn: Diyabet / Tansiyon raporu" />
+                </div>
+                <div class="form-group">
+                  <label for="rpTarih">Rapor Bitiş Tarihi *</label>
+                  <input type="date" id="rpTarih" class="form-input" required />
+                </div>
+                <div class="form-group">
+                  <label for="rpNot">Not</label>
+                  <input type="text" id="rpNot" class="form-input" placeholder="Örn: Hasta aranacak" />
+                </div>
+                <div class="ph-form-submit">
+                  <button type="submit" class="btn-primary ph-submit-btn">+ Rapor Ekle</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="ph-card">
+              <div class="ph-card-header ph-header-controls">
+                <h3>Rapor Kontrol Listesi</h3>
+                <div class="ph-toolbar">
+                  <div class="segmented-pills" id="raporFilterPills">
+                    <button type="button" class="seg-pill active" data-rap-filter="all">Tümü</button>
+                    <button type="button" class="seg-pill" data-rap-filter="soon">Yaklaşan (≤7 Gün)</button>
+                    <button type="button" class="seg-pill" data-rap-filter="pending">Bekleyen</button>
+                    <button type="button" class="seg-pill" data-rap-filter="checked">Kontrol Edildi</button>
+                  </div>
+                  <input type="search" id="rpSearch" class="ph-search-input" placeholder="Hasta veya ilaç ara..." />
+                </div>
+              </div>
+
+              <div class="ph-table-wrap">
+                <table class="ph-table">
+                  <thead>
+                    <tr>
+                      <th>Hasta</th>
+                      <th>İlaç / Etkin Madde</th>
+                      <th>Bitiş Tarihi</th>
+                      <th>Kalan Süre</th>
+                      <th>Not</th>
+                      <th>Durum</th>
+                      <th style="text-align:right;">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody id="raporTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- ALT PANEL 3: Gün & Devir Notları -->
+          <div class="ph-panel" id="ph-panel-notlar">
+            <div class="ph-card">
+              <div class="ph-card-header">
+                <h3>Yeni Gün Notu / Devir Notu</h3>
+              </div>
+              <form id="eczaneNotForm" class="ph-form-grid">
+                <div class="form-group">
+                  <label for="enBaslik">Başlık *</label>
+                  <input type="text" id="enBaslik" class="form-input" required placeholder="Örn: Akşam nöbet teslimi / Depo siparişi" />
+                </div>
+                <div class="form-group">
+                  <label for="enTarih">Tarih</label>
+                  <input type="date" id="enTarih" class="form-input" />
+                </div>
+                <div class="form-group ph-span-full">
+                  <label for="enIcerik">Not İçeriği *</label>
+                  <textarea id="enIcerik" class="form-textarea" rows="3" required placeholder="Hatırlatmalar, eksik ilaçlar, kasa veya vardiya notları..."></textarea>
+                </div>
+                <div class="ph-form-submit">
+                  <button type="submit" class="btn-primary ph-submit-btn">+ Not Kaydet</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="ph-card">
+              <div class="ph-card-header ph-header-controls">
+                <h3>Kaydedilen Eczane Notları</h3>
+                <input type="search" id="enSearch" class="ph-search-input" placeholder="Notlarda ara..." />
+              </div>
+              <div class="pharmacy-notes-grid" id="eczaneNotesGrid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== GÖRÜNÜM 3: NOT DEFTERİ ==================== -->
+        <section class="view-panel" id="view-notebook">
+          <div class="notebook-layout">
+            <!-- Sol Sayfa Listesi -->
+            <div class="notes-list-pane">
+              <div class="notes-pane-header">
+                <h3>Defter Sayfaları</h3>
+                <button type="button" class="add-mini-btn" id="newNoteInlineBtn">+ Yeni Sayfa</button>
+              </div>
+              <div class="segmented-pills" id="noteFilterPills" style="align-self:flex-start;">
+                <button type="button" class="seg-pill active" data-note-filter="all">Tümü</button>
+                <button type="button" class="seg-pill" data-note-filter="pinned">📌 Sabitlenenler</button>
+              </div>
+              <div class="notes-cards-scroll" id="notesListContainer"></div>
+            </div>
+
+            <!-- Sağ Canlı Defter Yaprağı -->
+            <div class="note-editor-sheet note-bg-cream" id="noteEditorSheet">
+              <div class="note-sheet-toolbar">
+                <div class="note-color-dots" id="noteColorDots" title="Sayfa kağıt rengi">
+                  <button type="button" class="color-dot-btn active" data-note-color="cream" style="background:#F8F3E6;" title="Krem"></button>
+                  <button type="button" class="color-dot-btn" data-note-color="sage" style="background:#DCECE3;" title="Adaçayı"></button>
+                  <button type="button" class="color-dot-btn" data-note-color="blush" style="background:#F8DFE2;" title="Pudra"></button>
+                  <button type="button" class="color-dot-btn" data-note-color="lavender" style="background:#E6E2F8;" title="Lavanta"></button>
+                  <button type="button" class="color-dot-btn" data-note-color="sky" style="background:#DCECF7;" title="Gökyüzü"></button>
+                  <button type="button" class="color-dot-btn" data-note-color="butter" style="background:#F9ECCF;" title="Tereyağı"></button>
+                </div>
+
+                <div class="note-paper-controls">
+                  <div class="segmented-pills" id="paperStylePills">
+                    <button type="button" class="seg-pill active" data-paper="lined">Çizgili</button>
+                    <button type="button" class="seg-pill" data-paper="dotted">Noktalı</button>
+                    <button type="button" class="seg-pill" data-paper="plain">Düz</button>
+                  </div>
+
+                  <select class="soft-select" id="noteCategorySelect" aria-label="Not kategorisi"></select>
+
+                  <button type="button" class="btn-subtle" id="noteInkToggleBtn" title="Tablet kalemi / el yazısı alanını aç-kapat">
+                    ✍️ Kalem
+                  </button>
+
+                  <button type="button" class="btn-subtle" id="noteFocusModeBtn" title="Tablette tam genişlik yazma odak modu">
+                    ⛶ Odak
+                  </button>
+
+                  <button type="button" class="btn-subtle" id="notePinBtn" title="Sayfayı üste sabitle">
+                    📌 Sabitle
+                  </button>
+
+                  <button type="button" class="btn-subtle" id="noteDeleteBtn" title="Sayfayı sil" style="color:var(--prio-high-fg);">
+                    Sil
+                  </button>
+                </div>
+              </div>
+
+              <div class="note-sheet-scroll paper-lined" id="noteSheetScroll">
+                <input type="text" class="note-title-input" id="noteTitleInput" placeholder="Sayfa Başlığı..." />
+                <div class="note-meta-bar" id="noteMetaBar">
+                  <span id="noteUpdatedText">Henüz düzenlenmedi</span>
+                  <span>•</span>
+                  <span id="noteWordCountText">0 kelime</span>
+                </div>
+
+                <!-- Tablet Hızlı Biçimlendirme & Ekleme Şeridi -->
+                <div class="note-quick-bar" id="noteQuickBar" aria-label="Hızlı not ekleme araçları">
+                  <button type="button" class="note-quick-btn" data-note-insert="bullet" title="Madde imi ekle">• Madde</button>
+                  <button type="button" class="note-quick-btn" data-note-insert="check" title="Kutucuk ekle">☐ Kutu</button>
+                  <button type="button" class="note-quick-btn" data-note-insert="date" title="Bugünün tarihini ekle">📅 Tarih</button>
+                  <button type="button" class="note-quick-btn" data-note-insert="time" title="Şu anki saati ekle">🕒 Saat</button>
+                  <button type="button" class="note-quick-btn" data-note-insert="divider" title="Ayraç çizgisi ekle">— Ayraç</button>
+                  <span class="note-quick-sep"></span>
+                  <button type="button" class="note-quick-btn" data-note-font="dec" title="Yazıyı küçült">A−</button>
+                  <button type="button" class="note-quick-btn" data-note-font="inc" title="Yazıyı büyüt">A+</button>
+                </div>
+
+                <textarea
+                  class="note-content-textarea"
+                  id="noteContentInput"
+                  placeholder="Düşüncelerini, toplantı notlarını veya haftalık fikirlerini buraya özgürce yaz..."
+                ></textarea>
+
+                <!-- Tablet Kalemi / Apple Pencil El Yazısı & Eskiz Alanı -->
+                <div class="note-ink-section ph-hidden" id="noteInkSection">
+                  <div class="ink-toolbar">
+                    <div class="ink-tool-group">
+                      <button type="button" class="ink-tool-btn active" id="inkToolPen" data-ink-tool="pen" title="Kalem (basınç duyarlı)">
+                        ✒️ Kalem
+                      </button>
+                      <button type="button" class="ink-tool-btn" id="inkToolHighlighter" data-ink-tool="highlighter" title="Fosforlu kalem">
+                        🖍️ Fosforlu
+                      </button>
+                      <button type="button" class="ink-tool-btn" id="inkToolEraser" data-ink-tool="eraser" title="Silgi">
+                        ◻️ Silgi
+                      </button>
+                    </div>
+
+                    <div class="ink-color-group" id="inkColorSwatches" title="Mürekkep rengi">
+                      <button type="button" class="ink-color-dot active" data-ink-color="#2C302E" style="background:#2C302E;" aria-label="Koyu mürekkep"></button>
+                      <button type="button" class="ink-color-dot" data-ink-color="#4E7A65" style="background:#4E7A65;" aria-label="Adaçayı"></button>
+                      <button type="button" class="ink-color-dot" data-ink-color="#C26D76" style="background:#C26D76;" aria-label="Pudra gül"></button>
+                      <button type="button" class="ink-color-dot" data-ink-color="#7A6EA8" style="background:#7A6EA8;" aria-label="Lavanta"></button>
+                      <button type="button" class="ink-color-dot" data-ink-color="#4A7D9B" style="background:#4A7D9B;" aria-label="Gökyüzü"></button>
+                      <button type="button" class="ink-color-dot" data-ink-color="#E0B050" style="background:#E0B050;" aria-label="Sarı fosforlu"></button>
+                    </div>
+
+                    <div class="ink-size-group" id="inkSizeBtns" title="Kalem kalınlığı">
+                      <button type="button" class="ink-size-btn" data-ink-size="thin" aria-label="İnce"><span style="width:4px;height:4px;"></span></button>
+                      <button type="button" class="ink-size-btn active" data-ink-size="medium" aria-label="Orta"><span style="width:7px;height:7px;"></span></button>
+                      <button type="button" class="ink-size-btn" data-ink-size="thick" aria-label="Kalın"><span style="width:11px;height:11px;"></span></button>
+                    </div>
+
+                    <div class="ink-actions-group">
+                      <button type="button" class="ink-palm-btn" id="inkPalmToggle" title="Açıkken sadece Apple Pencil / tablet kalemi çizer, avuç içi dokunuşları yoksayılır">
+                        ✋ Sadece Kalem
+                      </button>
+                      <button type="button" class="ink-tool-btn" id="inkUndoBtn" title="Son çizgiyi geri al">↶ Geri Al</button>
+                      <button type="button" class="ink-tool-btn" id="inkExpandBtn" title="Çizim sayfasını aşağı uzat">↕ Uzat</button>
+                      <button type="button" class="ink-tool-btn danger" id="inkClearBtn" title="Çizimi temizle">Temizle</button>
+                    </div>
+                  </div>
+
+                  <div class="ink-canvas-wrap" id="inkCanvasWrap">
+                    <canvas id="noteInkCanvas" aria-label="Tablet kalemi el yazısı ve çizim alanı"></canvas>
+                    <span class="ink-canvas-hint" id="inkCanvasHint">Kalemle (Apple Pencil / S Pen) veya parmağınla bu alana yazıp çizebilirsin</span>
+                  </div>
+                </div>
+
+                <!-- Sayfa İçi Kontrol Listesi -->
+                <div class="note-checklist-box">
+                  <div class="note-checklist-header">
+                    <span>Sayfa İçi Yapılacaklar & Maddeler</span>
+                    <span id="noteChecklistProgress" style="font-weight:500;color:var(--text-muted);">0/0</span>
+                  </div>
+                  <div class="note-checklist-items" id="noteChecklistItems"></div>
+                  <div class="note-check-add">
+                    <input type="text" id="noteCheckNewInput" placeholder="+ Yeni madde ekle (Enter)..." />
+                    <button type="button" class="btn-subtle" id="noteCheckAddBtn">Ekle</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== MOBİL ALT GEZİNME ÇUBUĞU ==================== -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Alt gezinme">
+    <button type="button" class="mobile-nav-btn active" data-view="weekly">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+        <line x1="16" y1="2" x2="16" y2="6"></line>
+        <line x1="8" y1="2" x2="8" y2="6"></line>
+        <line x1="3" y1="10" x2="21" y2="10"></line>
+      </svg>
+      <span>Ajanda</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-view="pharmacy">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="5"></rect>
+        <line x1="12" y1="8" x2="12" y2="16"></line>
+        <line x1="8" y1="12" x2="16" y2="12"></line>
+      </svg>
+      <span>Eczane</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-view="notebook">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="16" y1="13" x2="8" y2="13"></line>
+        <line x1="16" y1="17" x2="8" y2="17"></line>
+      </svg>
+      <span>Notlar</span>
+    </button>
+  </nav>
+
+  <!-- ==================== MODAL 1: GÖREV EKLE / DÜZENLE ==================== -->
+  <div class="modal-backdrop" id="taskModal">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+      <div class="modal-header">
+        <h3 id="taskModalTitle">Yeni Görev</h3>
+        <button type="button" class="icon-pill-btn" data-close-modal="taskModal" aria-label="Kapat">✕</button>
+      </div>
+      <form id="taskForm">
+        <div class="modal-body">
+          <input type="hidden" id="taskFormId" />
+
+          <div class="form-field">
+            <label for="taskFormTitle">Görev Başlığı *</label>
+            <input type="text" id="taskFormTitle" class="form-input" placeholder="Örn: Haftalık sunum taslağını hazırla" required />
+          </div>
+
+          <div class="form-field">
+            <label for="taskFormDesc">Not / Açıklama</label>
+            <textarea id="taskFormDesc" class="form-textarea" rows="3" placeholder="İsteğe bağlı alt detaylar veya bağlantılar..."></textarea>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="taskFormDate">Planlanan Gün (Boş = Havuz)</label>
+              <input type="date" id="taskFormDate" class="form-input" />
+            </div>
+            <div class="form-field">
+              <label for="taskFormTime">Saat (İsteğe Bağlı)</label>
+              <input type="time" id="taskFormTime" class="form-input" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="taskFormCategory">Kategori</label>
+              <select id="taskFormCategory" class="form-select"></select>
+            </div>
+            <div class="form-field">
+              <label for="taskFormPriority">Öncelik Seviyesi</label>
+              <select id="taskFormPriority" class="form-select">
+                <option value="low">Düşük (Sakin)</option>
+                <option value="medium" selected>Orta (Normal)</option>
+                <option value="high">Yüksek (Önemli)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-danger-soft" id="taskModalDeleteBtn" style="display:none;">Görevi Sil</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn-subtle" data-close-modal="taskModal">İptal</button>
+            <button type="submit" class="btn-primary">Kaydet</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: HIZLI GİRİŞ (ALIŞKANLIK / KATEGORİ) ==================== -->
+  <div class="modal-backdrop" id="quickInputModal">
+    <div class="modal-card" style="max-width:410px;" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="quickModalTitle">Yeni Ekle</h3>
+        <button type="button" class="icon-pill-btn" data-close-modal="quickInputModal" aria-label="Kapat">✕</button>
+      </div>
+      <form id="quickInputForm">
+        <div class="modal-body">
+          <div class="form-field">
+            <label id="quickInputLabel" for="quickInputField">Başlık</label>
+            <input type="text" id="quickInputField" class="form-input" required />
+          </div>
+          <div class="form-field" id="quickColorRow" style="display:none;">
+            <label for="quickColorSelect">Pastel Etiket Rengi</label>
+            <select id="quickColorSelect" class="form-select">
+              <option value="sage">Adaçayı Yeşili</option>
+              <option value="blush">Pudra Pembesi</option>
+              <option value="lavender">Lavanta Moru</option>
+              <option value="sky">Gökyüzü Mavisi</option>
+              <option value="butter">Sıcak Kum / Sarı</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <div class="modal-footer-right">
+            <button type="button" class="btn-subtle" data-close-modal="quickInputModal">Vazgeç</button>
+            <button type="submit" class="btn-primary">Ekle</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bildirim Balonları -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="db.js"></script>
+  <script src="cloud-sync.js"></script>
+  <script src="datepicker.js"></script>
+  <script src="ink-pad.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
