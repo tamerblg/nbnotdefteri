@@ -4,7 +4,7 @@
 
 (function (global) {
   const DB_NAME = 'DefterimPlannerDB';
-  const DB_VERSION = 3;
+  const DB_VERSION = 2;
   const MIRROR_KEY = 'defterim_db_mirror_v2';
   const LEGACY_MIRROR_KEY = 'defterim_db_mirror_v1';
 
@@ -67,7 +67,6 @@
         receteler: [],
         raporlar: [],
         eczaneNotlar: [],
-        takaslar: [],
         settings: {
           theme: 'sage',
           categories: DEFAULT_CATEGORIES.slice(),
@@ -183,9 +182,6 @@
           if (!db.objectStoreNames.contains('eczaneNotlar')) {
             db.createObjectStore('eczaneNotlar', { keyPath: 'id' });
           }
-          if (!db.objectStoreNames.contains('takaslar')) {
-            db.createObjectStore('takaslar', { keyPath: 'id' });
-          }
         };
 
         req.onsuccess = (e) => resolve(e.target.result);
@@ -207,7 +203,7 @@
     }
 
     async _loadFromIndexedDB() {
-      const [tasks, notes, habits, weeklyArr, settingsArr, receteler, raporlar, eczaneNotlar, takaslar] = await Promise.all([
+      const [tasks, notes, habits, weeklyArr, settingsArr, receteler, raporlar, eczaneNotlar] = await Promise.all([
         this._getAllFromStore('tasks'),
         this._getAllFromStore('notes'),
         this._getAllFromStore('habits'),
@@ -215,8 +211,7 @@
         this._getAllFromStore('settings'),
         this._getAllFromStore('receteler'),
         this._getAllFromStore('raporlar'),
-        this._getAllFromStore('eczaneNotlar'),
-        this._getAllFromStore('takaslar')
+        this._getAllFromStore('eczaneNotlar')
       ]);
 
       // Eğer IndexedDB tamamen boşsa ancak LocalStorage yedeği varsa oradan kurtar
@@ -234,7 +229,6 @@
       this.cache.receteler = receteler;
       this.cache.raporlar = raporlar;
       this.cache.eczaneNotlar = eczaneNotlar;
-      this.cache.takaslar = takaslar;
 
       const metaMap = {};
       weeklyArr.forEach((item) => {
@@ -262,7 +256,6 @@
           this.cache.receteler = Array.isArray(parsed.receteler) ? parsed.receteler : [];
           this.cache.raporlar = Array.isArray(parsed.raporlar) ? parsed.raporlar : [];
           this.cache.eczaneNotlar = Array.isArray(parsed.eczaneNotlar) ? parsed.eczaneNotlar : [];
-          this.cache.takaslar = Array.isArray(parsed.takaslar) ? parsed.takaslar : [];
           this.cache.weeklyMeta = parsed.weeklyMeta || {};
           this.cache.settings = Object.assign({}, this.cache.settings, parsed.settings || {});
           return true;
@@ -328,7 +321,7 @@
         if (!suppressCloudNotify) this._notifySaved();
         return;
       }
-      const storeNames = ['tasks', 'notes', 'habits', 'weeklyMeta', 'settings', 'receteler', 'raporlar', 'eczaneNotlar', 'takaslar']
+      const storeNames = ['tasks', 'notes', 'habits', 'weeklyMeta', 'settings', 'receteler', 'raporlar', 'eczaneNotlar']
         .filter((name) => this.db.objectStoreNames.contains(name));
 
       await new Promise((resolve, reject) => {
@@ -366,10 +359,6 @@
         if (storeNames.includes('eczaneNotlar')) {
           const enStore = tx.objectStore('eczaneNotlar');
           this.cache.eczaneNotlar.forEach((en) => enStore.put(en));
-        }
-        if (storeNames.includes('takaslar')) {
-          const tkStore = tx.objectStore('takaslar');
-          this.cache.takaslar.forEach((tk) => tkStore.put(tk));
         }
 
         tx.oncomplete = () => resolve();
@@ -485,7 +474,6 @@
         record = Object.assign({}, this.cache.receteler[idx], input, {
           ucretDurum,
           ucretTutar,
-          tarih: input.tarih !== undefined ? input.tarih : (this.cache.receteler[idx].tarih || formatISODate(new Date())),
           updatedAt: now
         });
         this.cache.receteler[idx] = record;
@@ -495,7 +483,6 @@
           hasta: (input.hasta || '').trim(),
           no: (input.no || '').trim(),
           kurum: input.kurum || 'SGK',
-          tarih: input.tarih || formatISODate(new Date()),
           durum: input.durum || 'Bekliyor',
           ucretDurum,
           ucretTutar,
@@ -508,15 +495,6 @@
 
       await this._putStore('receteler', record);
       return record;
-    }
-
-    async toggleReceteDone(id) {
-      const item = this.cache.receteler.find((r) => r.id === id);
-      if (!item) return null;
-      item.durum = item.durum === 'Girildi' ? 'Bekliyor' : 'Girildi';
-      item.updatedAt = new Date().toISOString();
-      await this._putStore('receteler', item);
-      return item;
     }
 
     async cycleReceteStatus(id) {
@@ -548,7 +526,8 @@
         record = {
           id: input.id || uid('rap'),
           hasta: (input.hasta || '').trim(),
-          grup: input.grup || 'A Grubu',
+          ilac: (input.ilac || '').trim(),
+          tarih: input.tarih || formatISODate(new Date()),
           not: (input.not || '').trim(),
           kontrolEdildi: Boolean(input.kontrolEdildi),
           createdAt: now,
@@ -573,48 +552,6 @@
     async deleteRapor(id) {
       this.cache.raporlar = this.cache.raporlar.filter((r) => r.id !== id);
       await this._deleteStore('raporlar', id);
-    }
-
-    /* ---------------- Eczane: Takas Görevleri CRUD ---------------- */
-    async saveTakas(input) {
-      const now = new Date().toISOString();
-      const idx = this.cache.takaslar.findIndex((t) => t.id === input.id);
-      let record;
-
-      if (idx >= 0) {
-        record = Object.assign({}, this.cache.takaslar[idx], input, { updatedAt: now });
-        this.cache.takaslar[idx] = record;
-      } else {
-        record = {
-          id: input.id || uid('tks'),
-          eczane: (input.eczane || '').trim(),
-          ilac: (input.ilac || '').trim(),
-          tur: input.tur === 'Verilecek' ? 'Verilecek' : 'Alınacak',
-          tarih: input.tarih || formatISODate(new Date()),
-          not: (input.not || '').trim(),
-          tamamlandi: Boolean(input.tamamlandi),
-          createdAt: now,
-          updatedAt: now
-        };
-        this.cache.takaslar.unshift(record);
-      }
-
-      await this._putStore('takaslar', record);
-      return record;
-    }
-
-    async toggleTakas(id) {
-      const item = this.cache.takaslar.find((t) => t.id === id);
-      if (!item) return null;
-      item.tamamlandi = !item.tamamlandi;
-      item.updatedAt = new Date().toISOString();
-      await this._putStore('takaslar', item);
-      return item;
-    }
-
-    async deleteTakas(id) {
-      this.cache.takaslar = this.cache.takaslar.filter((t) => t.id !== id);
-      await this._deleteStore('takaslar', id);
     }
 
     /* ---------------- Eczane: Gün & Devir Notları CRUD ---------------- */
@@ -887,7 +824,8 @@
     async seedPharmacySampleData() {
       const today = new Date();
       const todayISO = formatISODate(today);
-      const tomorrowISO = formatISODate(addDays(today, 1));
+      const plus3ISO = formatISODate(addDays(today, 3));
+      const plus18ISO = formatISODate(addDays(today, 18));
       const now = new Date().toISOString();
 
       this.cache.receteler = [
@@ -896,7 +834,6 @@
           hasta: 'Ahmet Yılmaz',
           no: '2A8F9K1',
           kurum: 'SGK',
-          tarih: tomorrowISO,
           durum: 'Bekliyor',
           ucretDurum: 'Alındı',
           ucretTutar: 150,
@@ -909,7 +846,6 @@
           hasta: 'Zeynep Kaya',
           no: '4M7P2X9',
           kurum: 'Özel Sigorta',
-          tarih: todayISO,
           durum: 'Girildi',
           ucretDurum: 'Alınmadı',
           ucretTutar: 0,
@@ -923,7 +859,8 @@
         {
           id: uid('rap'),
           hasta: 'Ayşe Demir',
-          grup: 'A Grubu',
+          ilac: 'Diyabet / İnsülin raporu',
+          tarih: plus3ISO,
           not: 'Hasta telefonla aranıp hatırlatma yapılacak.',
           kontrolEdildi: false,
           createdAt: now,
@@ -932,23 +869,10 @@
         {
           id: uid('rap'),
           hasta: 'Mehmet Öz',
-          grup: 'C Grubu',
+          ilac: 'Hipertansiyon raporu',
+          tarih: plus18ISO,
           not: 'Kontrol muayenesi sonrası yenilenecek.',
           kontrolEdildi: false,
-          createdAt: now,
-          updatedAt: now
-        }
-      ];
-
-      this.cache.takaslar = [
-        {
-          id: uid('tks'),
-          eczane: 'Merkez Eczanesi',
-          ilac: 'Augmentin 1000 mg (2 kutu)',
-          tur: 'Alınacak',
-          tarih: todayISO,
-          not: 'Öğleden sonra kurye ile alınacak.',
-          tamamlandi: false,
           createdAt: now,
           updatedAt: now
         }
@@ -991,7 +915,6 @@
       this.cache.receteler = Array.isArray(source.receteler) ? source.receteler : [];
       this.cache.raporlar = Array.isArray(source.raporlar) ? source.raporlar : [];
       this.cache.eczaneNotlar = Array.isArray(source.eczaneNotlar) ? source.eczaneNotlar : [];
-      this.cache.takaslar = Array.isArray(source.takaslar) ? source.takaslar : [];
       this.cache.weeklyMeta = source.weeklyMeta && typeof source.weeklyMeta === 'object' ? source.weeklyMeta : {};
       this.cache.settings = Object.assign({}, this.cache.settings, source.settings || {}, {
         seeded: true,
