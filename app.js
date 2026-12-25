@@ -26,11 +26,22 @@
     low: { label: 'Düşük', bg: 'var(--prio-low-bg)', fg: 'var(--prio-low-fg)', weight: 1 }
   };
 
+  const MARKER_META = {
+    urgent: { icon: '❗', label: 'Acil / Çok Önemli', cls: 'marker-urgent' },
+    star: { icon: '⭐', label: 'Önemli', cls: 'marker-star' },
+    warn: { icon: '⚠️', label: 'Dikkat', cls: 'marker-warn' },
+    pin: { icon: '📌', label: 'Sabit / Hatırla', cls: 'marker-pin' },
+    med: { icon: '💊', label: 'SUT / Eczane', cls: 'marker-med' }
+  };
+
   const state = {
     activeView: 'weekly', // 'weekly' | 'pharmacy' | 'notebook'
-    activePhTab: 'receteler', // 'receteler' | 'raporlar' | 'notlar'
+    activePhTab: 'receteler', // 'receteler' | 'raporlar' | 'notlar' | 'takas'
     receteStatusFilter: 'all',
+    receteMonday: getMondayOfDate(new Date()),
     raporFilter: 'all',
+    takasFilter: 'all',
+    haberFilter: 'all',
     currentMonday: getMondayOfDate(new Date()),
     selectedCategory: 'all',
     searchQuery: '',
@@ -108,6 +119,59 @@
     } catch (_) {
       return isoString;
     }
+  }
+
+  function formatShortStamp(isoString) {
+    if (!isoString) return '';
+    try {
+      const d = new Date(isoString);
+      if (isNaN(d.getTime())) return '';
+      const day = d.getDate();
+      const mon = MONTHS_SHORT_TR[d.getMonth()];
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${day} ${mon} ${hh}:${mm}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function formatShortDayLabel(iso) {
+    if (!iso) return 'Havuz';
+    const d = parseISODateLocal(iso);
+    if (!d) return iso;
+    const dayIdx = (d.getDay() + 6) % 7;
+    return `${d.getDate()} ${MONTHS_SHORT_TR[d.getMonth()]} ${DAY_SHORT_TR[dayIdx]}`;
+  }
+
+  function formatFullDayHeading(iso) {
+    if (!iso) return 'Tarihsiz Notlar';
+    const d = parseISODateLocal(iso);
+    if (!d) return iso;
+    const todayISO = formatISODate(new Date());
+    const yesterdayISO = formatISODate(addDays(new Date(), -1));
+    const dayName = DAY_NAMES_TR[(d.getDay() + 6) % 7];
+    const base = `${d.getDate()} ${MONTHS_TR[d.getMonth()]} ${d.getFullYear()} ${dayName}`;
+    if (iso === todayISO) return `Bugün • ${base}`;
+    if (iso === yesterdayISO) return `Dün • ${base}`;
+    return base;
+  }
+
+  function statusBadgeClass(status) {
+    if (status === 'Yapıldı') return 'st-yapildi';
+    if (status === 'Yapılmadı') return 'st-yapilmadi';
+    return 'st-bekliyor';
+  }
+
+  function updateLastActivityDisplay() {
+    const el = document.getElementById('lastActivityText');
+    if (!el) return;
+    const ts = db.cache.settings && db.cache.settings.lastSavedAt;
+    if (!ts) {
+      el.textContent = 'Son işlem: —';
+      return;
+    }
+    el.textContent = `Son işlem: ${formatShortStamp(ts)}`;
   }
 
   function getISOWeekNumber(dateObj) {
@@ -217,8 +281,11 @@
   /* ---------------- Başlatma ---------------- */
   async function bootstrap() {
     const cloudSync = window.defterimCloudSync;
+    db.onSaveCallback = () => {
+      updateLastActivityDisplay();
+      if (cloudSync) cloudSync.schedulePush();
+    };
     if (cloudSync) {
-      db.onSaveCallback = () => cloudSync.schedulePush();
       cloudSync.onStatusChange = renderGoogleAuthStatus;
       cloudSync.onRemoteApplied = (msg) => {
         applyTheme(db.cache.settings.theme || 'sage', false);
@@ -230,6 +297,7 @@
             ? db.cache.notes[0].id
             : null;
         renderAll();
+    updateLastActivityDisplay();
         if (msg) showToast(msg);
       };
     }
@@ -246,6 +314,14 @@
     if (enTarih && !enTarih.value) {
       enTarih.value = formatISODate(new Date());
     }
+    const rTarih = document.getElementById('rTarih');
+    if (rTarih && !rTarih.value) {
+      rTarih.value = formatISODate(new Date());
+    }
+    const tkTarih = document.getElementById('tkTarih');
+    if (tkTarih && !tkTarih.value) {
+      tkTarih.value = formatISODate(new Date());
+    }
 
     initCustomDatePickers();
     initNotebookInkPad();
@@ -254,6 +330,7 @@
     refreshCategorySelectors();
     toggleUcretTutarField();
     renderAll();
+    updateLastActivityDisplay();
 
     if (cloudSync) {
       renderGoogleAuthStatus(cloudSync.getStatus());
@@ -278,8 +355,11 @@
       db.cache.tasks.forEach((t) => {
         if (t.date && !t.completed) marked.add(t.date);
       });
-      db.cache.raporlar.forEach((r) => {
-        if (r.tarih && !r.kontrolEdildi) marked.add(r.tarih);
+      db.cache.receteler.forEach((r) => {
+        if (r.tarih && r.durum === 'Bekliyor') marked.add(r.tarih);
+      });
+      db.cache.takaslar.forEach((tk) => {
+        if (tk.tarih && !tk.tamamlandi) marked.add(tk.tarih);
       });
       return marked;
     });
@@ -289,12 +369,16 @@
       emptyLabel: '📌 Genel Havuz (Tarihsiz)',
       allowClear: true
     });
-    window.DefterimDatePicker.attachInput(document.getElementById('rpTarih'), {
-      placeholder: 'Rapor bitiş tarihi seçin',
+    window.DefterimDatePicker.attachInput(document.getElementById('rTarih'), {
+      placeholder: 'Girilecek tarih seçin',
       allowClear: false
     });
     window.DefterimDatePicker.attachInput(document.getElementById('enTarih'), {
       placeholder: 'Not tarihi seçin',
+      allowClear: false
+    });
+    window.DefterimDatePicker.attachInput(document.getElementById('tkTarih'), {
+      placeholder: 'Takas tarihi seçin',
       allowClear: false
     });
   }
@@ -398,6 +482,7 @@
     const scrollArea = document.getElementById('viewScrollArea');
     if (scrollArea) scrollArea.scrollTo({ top: 0, behavior: 'smooth' });
     renderAll();
+    updateLastActivityDisplay();
   }
 
   function switchPharmacyTab(tabName) {
@@ -468,6 +553,7 @@
     renderSidebarCategories();
     updateWeeklyProgressRing();
     updatePharmacyStats();
+    renderPinnedMemos();
 
     if (state.activeView === 'weekly') {
       document.getElementById('topbarSubtitle').textContent = formatWeekRangeLabel(state.currentMonday);
@@ -487,11 +573,13 @@
     }
     const weeklyPending = db.cache.tasks.filter((t) => weekDates.has(t.date) && !t.completed).length;
     const pendingRecete = db.cache.receteler.filter((r) => r.durum === 'Bekliyor').length;
-    const soonRapor = db.cache.raporlar.filter((r) => !r.kontrolEdildi && getDaysLeft(r.tarih) <= 7).length;
+    const pendingRapor = db.cache.raporlar.filter((r) => !r.kontrolEdildi).length;
+    const pendingTakas = db.cache.takaslar.filter((t) => !t.tamamlandi).length;
+    const pendingHaber = db.getHaberList().filter((h) => (h.status || 'Bekliyor') === 'Bekliyor').length;
     const totalNotes = db.cache.notes.length;
 
     document.getElementById('badgeWeekly').textContent = weeklyPending;
-    document.getElementById('badgePharmacy').textContent = pendingRecete + soonRapor;
+    document.getElementById('badgePharmacy').textContent = pendingRecete + pendingRapor + pendingTakas + pendingHaber;
     document.getElementById('badgeNotebook').textContent = totalNotes;
   }
 
@@ -635,8 +723,13 @@
                 .map((task) => {
                   const cat = getCategoryMeta(task.category);
                   const prio = PRIORITY_META[task.priority] || PRIORITY_META.medium;
+                  const statusLabel = task.status || (task.completed ? 'Yapıldı' : 'Bekliyor');
+                  const statusCls = statusBadgeClass(statusLabel);
+                  const hasTransfer = task.movedFrom !== undefined && task.movedFrom !== task.date;
+                  const stamp = formatShortStamp(task.updatedAt || task.createdAt);
+                  const marker = task.marker && MARKER_META[task.marker] ? MARKER_META[task.marker] : null;
                   return `
-                    <div class="task-item ${task.completed ? 'completed' : ''}" draggable="true" data-task-id="${escapeHTML(task.id)}">
+                    <div class="task-item ${task.completed ? 'completed' : ''} ${marker ? marker.cls : ''}" draggable="true" data-task-id="${escapeHTML(task.id)}">
                       <button type="button" class="task-check-btn" data-toggle-task="${escapeHTML(task.id)}" aria-label="Tamamlandı işaretle">
                         ${checkIconSVG()}
                       </button>
@@ -644,10 +737,16 @@
                         <div class="task-title-text">${escapeHTML(task.title)}</div>
                         <div class="task-badges">
                           <span class="mini-tag" style="background:${cat.bg};color:${cat.fg};">${escapeHTML(cat.name)}</span>
+                          <button type="button" class="task-status-badge ${statusCls}" data-cycle-task-status="${escapeHTML(task.id)}" title="Durumu değiştir (Bekliyor / Yapıldı / Yapılmadı)">${escapeHTML(statusLabel)}</button>
                           ${task.time ? `<span class="mini-tag" style="background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border-soft);">🕒 ${escapeHTML(task.time)}</span>` : ''}
                           ${task.priority === 'high' ? `<span class="mini-tag" style="background:${prio.bg};color:${prio.fg};">Önemli</span>` : ''}
+                          ${hasTransfer ? `<span class="task-transfer-badge" title="Aktarılan görev">↪ ${escapeHTML(formatShortDayLabel(task.movedFrom))} → ${escapeHTML(formatShortDayLabel(task.date))}</span>` : ''}
                         </div>
+                        ${stamp ? `<div class="task-corner-ts"><span class="item-corner-ts">${escapeHTML(stamp)}</span></div>` : ''}
                       </div>
+                      <button type="button" class="task-marker-btn ${marker ? 'has-marker' : ''}" data-cycle-task-marker="${escapeHTML(task.id)}" title="${marker ? `${marker.label} (değiştirmek için tıkla)` : 'Renkli sembol ekle (❗ ⭐ ⚠️ 📌 💊)'}" aria-label="Sembol işareti">
+                        ${marker ? marker.icon : '⚑'}
+                      </button>
                       <div class="task-hover-actions">
                         <button type="button" class="task-mini-action" data-edit-task="${escapeHTML(task.id)}" title="Düzenle">✎</button>
                         <button type="button" class="task-mini-action delete" data-delete-task="${escapeHTML(task.id)}" title="Sil">✕</button>
@@ -713,11 +812,11 @@
     const toplamUcret = db.cache.receteler
       .filter((r) => r.ucretDurum === 'Alındı')
       .reduce((sum, r) => sum + (Number(r.ucretTutar) || 0), 0);
-    const yaklasanRapor = db.cache.raporlar.filter((r) => !r.kontrolEdildi && getDaysLeft(r.tarih) <= 7).length;
+    const bekleyenRapor = db.cache.raporlar.filter((r) => !r.kontrolEdildi).length;
 
     document.getElementById('statRecete').textContent = bekleyenRecete;
     document.getElementById('statUcret').textContent = formatCurrencyTR(toplamUcret);
-    document.getElementById('statRapor').textContent = yaklasanRapor;
+    document.getElementById('statRapor').textContent = bekleyenRapor;
     document.getElementById('statEczaneNot').textContent = db.cache.eczaneNotlar.length;
   }
 
@@ -726,16 +825,23 @@
     renderReceteler();
     renderRaporlar();
     renderEczaneNotlar();
+    renderTakaslar();
+    renderHaberler();
   }
 
   function renderReceteler() {
-    const body = document.getElementById('receteTableBody');
-    if (!body) return;
+    const grid = document.getElementById('receteWeeklyGrid');
+    const weekLabel = document.getElementById('receteWeekLabel');
+    if (!grid) return;
+
+    if (weekLabel) {
+      weekLabel.textContent = formatWeekRangeLabel(state.receteMonday);
+    }
 
     const localQ = (document.getElementById('rSearch').value || '').trim().toLowerCase();
     const globalQ = (state.searchQuery || '').toLowerCase();
 
-    const list = db.cache.receteler.filter((r) => {
+    const filtered = db.cache.receteler.filter((r) => {
       if (state.receteStatusFilter !== 'all' && r.durum !== state.receteStatusFilter) return false;
       const haystack = `${r.hasta} ${r.no} ${r.kurum} ${r.not}`.toLowerCase();
       if (localQ && !haystack.includes(localQ)) return false;
@@ -743,43 +849,90 @@
       return true;
     });
 
-    if (!list.length) {
-      body.innerHTML = `<tr><td colspan="7" class="ph-empty-state">Kayıtlı reçete bulunamadı.</td></tr>`;
-      return;
+    const todayISO = formatISODate(new Date());
+    const slots = [];
+    const weekIsoSet = new Set();
+
+    for (let i = 0; i < 7; i++) {
+      const dateObj = addDays(state.receteMonday, i);
+      const iso = formatISODate(dateObj);
+      weekIsoSet.add(iso);
+      slots.push({
+        iso,
+        title: DAY_NAMES_TR[i],
+        subDate: `${dateObj.getDate()} ${MONTHS_SHORT_TR[dateObj.getMonth()]}`,
+        isToday: iso === todayISO,
+        items: filtered.filter((r) => r.tarih === iso)
+      });
     }
 
-    body.innerHTML = list
-      .map((r) => {
-        const cls =
-          r.durum === 'Girildi'
-            ? 'ph-badge-girildi'
-            : r.durum === 'İptal'
-            ? 'ph-badge-iptal'
-            : 'ph-badge-bekliyor';
-        const ucretHtml =
-          r.ucretDurum === 'Alındı'
-            ? `<span class="ph-badge ph-badge-tamam">Alındı (${formatCurrencyTR(r.ucretTutar)})</span>`
-            : `<span class="ph-badge ph-badge-bekliyor">Alınmadı</span>`;
+    const undatedItems = filtered.filter((r) => !r.tarih);
+    if (undatedItems.length > 0) {
+      slots.push({
+        iso: '',
+        title: 'Tarihsiz',
+        subDate: 'Eski Kayıtlar',
+        isToday: false,
+        items: undatedItems
+      });
+    }
 
+    const renderCardItem = (r) => {
+      const isDone = r.durum === 'Girildi';
+      const cls =
+        r.durum === 'Girildi'
+          ? 'ph-badge-girildi'
+          : r.durum === 'İptal'
+          ? 'ph-badge-iptal'
+          : 'ph-badge-bekliyor';
+      const stamp = formatShortStamp(r.updatedAt || r.createdAt);
+      const ucretHtml =
+        r.ucretDurum === 'Alındı'
+          ? `<span class="ph-badge ph-badge-tamam" style="font-size:0.68rem;padding:2px 7px;">${formatCurrencyTR(r.ucretTutar)}</span>`
+          : `<span class="ph-badge ph-badge-bekliyor" style="font-size:0.68rem;padding:2px 7px;">Ücret yok</span>`;
+
+      return `
+        <div class="recete-week-item ${isDone ? 'completed' : ''}">
+          <div class="recete-item-top">
+            <button type="button" class="task-check-btn" data-rec-done="${escapeHTML(r.id)}" title="${isDone ? 'Bekliyor yap' : 'Halledildi (Girildi) işaretle'}" aria-label="Halledildi işaretle" style="${isDone ? 'background:var(--accent);border-color:var(--accent);' : ''}">
+              <svg viewBox="0 0 24 24" style="${isDone ? 'stroke-dashoffset:0;' : ''}"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </button>
+            <div class="recete-item-info">
+              <div class="recete-item-hasta">${escapeHTML(r.hasta)}</div>
+              <div class="recete-item-meta">${escapeHTML(r.kurum)}${r.no ? ` • ${escapeHTML(r.no)}` : ''}</div>
+            </div>
+          </div>
+          ${r.not ? `<div class="recete-item-note">${escapeHTML(r.not)}</div>` : ''}
+          <div class="recete-item-badges">
+            <button type="button" class="ph-badge ph-badge-clickable ${cls}" data-rec-cycle="${escapeHTML(r.id)}" style="font-size:0.68rem;padding:2px 8px;" title="Durumu değiştir">
+              ${escapeHTML(r.durum)}
+            </button>
+            ${ucretHtml}
+          </div>
+          <div class="recete-item-footer">
+            <span class="item-corner-ts">${escapeHTML(stamp)}</span>
+            <div class="ph-note-footer-actions">
+              <button type="button" class="ph-action-btn promote" data-rec-promote="${escapeHTML(r.id)}" style="font-size:0.69rem;padding:3px 7px;" title="Haftalık Ajandaya ekle">📅 Ajanda</button>
+              <button type="button" class="ph-action-btn danger" data-rec-del="${escapeHTML(r.id)}" style="font-size:0.69rem;padding:3px 7px;">Sil</button>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    grid.innerHTML = slots
+      .map((slot) => {
+        const doneCount = slot.items.filter((i) => i.durum === 'Girildi').length;
         return `
-          <tr>
-            <td data-label="Hasta"><strong>${escapeHTML(r.hasta)}</strong></td>
-            <td data-label="Reçete No">${escapeHTML(r.no || '-')}</td>
-            <td data-label="Kurum">${escapeHTML(r.kurum)}</td>
-            <td data-label="Ücret">${ucretHtml}</td>
-            <td data-label="Açıklama">${escapeHTML(r.not || '-')}</td>
-            <td data-label="Durum">
-              <button type="button" class="ph-badge ph-badge-clickable ${cls}" data-rec-cycle="${escapeHTML(r.id)}" title="Durumu değiştirmek için tıkla">
-                ${escapeHTML(r.durum)}
-              </button>
-            </td>
-            <td data-label="İşlem">
-              <div class="ph-row-actions">
-                <button type="button" class="ph-action-btn promote" data-rec-promote="${escapeHTML(r.id)}" title="Bugünün Haftalık Ajandasına Ekle">📅 Ajanda</button>
-                <button type="button" class="ph-action-btn danger" data-rec-del="${escapeHTML(r.id)}">Sil</button>
-              </div>
-            </td>
-          </tr>
+          <div class="recete-day-card ${slot.isToday ? 'is-today' : ''}">
+            <div class="recete-day-header">
+              <span class="recete-day-title">${escapeHTML(slot.title)}</span>
+              <span class="recete-day-date">${escapeHTML(slot.subDate)}${slot.items.length ? ` • ${doneCount}/${slot.items.length}` : ''}</span>
+            </div>
+            <div class="recete-day-list">
+              ${slot.items.length ? slot.items.map(renderCardItem).join('') : `<div class="day-empty-hint" style="padding:16px 6px;font-size:0.74rem;">Reçete yok</div>`}
+            </div>
+          </div>
         `;
       })
       .join('');
@@ -794,47 +947,109 @@
 
     const list = db.cache.raporlar
       .filter((r) => {
-        const days = getDaysLeft(r.tarih);
-        if (state.raporFilter === 'soon' && (r.kontrolEdildi || days > 7)) return false;
+        const grup = r.grup || 'A Grubu';
         if (state.raporFilter === 'pending' && r.kontrolEdildi) return false;
         if (state.raporFilter === 'checked' && !r.kontrolEdildi) return false;
+        if (['A Grubu', 'B Grubu', 'C Grubu'].includes(state.raporFilter) && grup !== state.raporFilter) return false;
 
-        const haystack = `${r.hasta} ${r.ilac} ${r.not} ${r.tarih}`.toLowerCase();
+        const haystack = `${r.hasta} ${grup} ${r.not || ''}`.toLowerCase();
         if (localQ && !haystack.includes(localQ)) return false;
         if (globalQ && !haystack.includes(globalQ)) return false;
         return true;
       })
-      .sort((a, b) => (a.tarih || '').localeCompare(b.tarih || ''));
+      .sort((a, b) => (a.kontrolEdildi ? 1 : -1) - (b.kontrolEdildi ? 1 : -1));
 
     if (!list.length) {
-      body.innerHTML = `<tr><td colspan="7" class="ph-empty-state">Kayıtlı rapor bulunamadı.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" class="ph-empty-state">Kayıtlı rapor bulunamadı.</td></tr>`;
       return;
     }
 
     body.innerHTML = list
       .map((r) => {
-        const days = getDaysLeft(r.tarih);
-        let sureBadge = '';
-        if (days < 0) sureBadge = `<span class="ph-badge ph-badge-acil">${Math.abs(days)} gün geçti</span>`;
-        else if (days <= 7) sureBadge = `<span class="ph-badge ph-badge-bekliyor">${days} gün kaldı</span>`;
-        else sureBadge = `<span class="ph-badge ph-badge-normal">${days} gün kaldı</span>`;
+        const grup = r.grup || 'A Grubu';
+        const gCls =
+          grup === 'A Grubu'
+            ? 'ph-badge-grup-a'
+            : grup === 'B Grubu'
+            ? 'ph-badge-grup-b'
+            : grup === 'C Grubu'
+            ? 'ph-badge-grup-c'
+            : 'ph-badge-grup-d';
 
         const durumBadge = r.kontrolEdildi
           ? `<button type="button" class="ph-badge ph-badge-clickable ph-badge-tamam" data-rap-toggle="${escapeHTML(r.id)}">Kontrol Edildi</button>`
           : `<button type="button" class="ph-badge ph-badge-clickable ph-badge-bekliyor" data-rap-toggle="${escapeHTML(r.id)}">Bekliyor</button>`;
+        const stamp = formatShortStamp(r.updatedAt || r.createdAt);
 
         return `
           <tr>
-            <td data-label="Hasta"><strong>${escapeHTML(r.hasta)}</strong></td>
-            <td data-label="İlaç / Etkin Madde">${escapeHTML(r.ilac)}</td>
-            <td data-label="Bitiş Tarihi">${escapeHTML(formatReadableDate(r.tarih))}</td>
-            <td data-label="Kalan Süre">${sureBadge}</td>
+            <td data-label="Hasta"><strong>${escapeHTML(r.hasta)}</strong>${stamp ? `<div class="item-corner-ts">${escapeHTML(stamp)}</div>` : ''}</td>
+            <td data-label="Grup"><span class="ph-badge ${gCls}">${escapeHTML(grup)}</span></td>
             <td data-label="Not">${escapeHTML(r.not || '-')}</td>
             <td data-label="Durum">${durumBadge}</td>
             <td data-label="İşlem">
               <div class="ph-row-actions">
                 <button type="button" class="ph-action-btn promote" data-rap-promote="${escapeHTML(r.id)}" title="Haftalık Ajandaya Rapor Hatırlatması Ekle">📅 Ajanda</button>
                 <button type="button" class="ph-action-btn danger" data-rap-del="${escapeHTML(r.id)}">Sil</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  function renderTakaslar() {
+    const body = document.getElementById('takasTableBody');
+    if (!body) return;
+
+    const localQ = (document.getElementById('tkSearch').value || '').trim().toLowerCase();
+    const globalQ = (state.searchQuery || '').toLowerCase();
+
+    const list = db.cache.takaslar
+      .filter((t) => {
+        if (state.takasFilter === 'pending' && t.tamamlandi) return false;
+        if (state.takasFilter === 'done' && !t.tamamlandi) return false;
+        if ((state.takasFilter === 'Alınacak' || state.takasFilter === 'Verilecek') && t.tur !== state.takasFilter) return false;
+
+        const haystack = `${t.eczane} ${t.ilac} ${t.tur} ${t.not || ''}`.toLowerCase();
+        if (localQ && !haystack.includes(localQ)) return false;
+        if (globalQ && !haystack.includes(globalQ)) return false;
+        return true;
+      })
+      .sort((a, b) => Number(Boolean(a.tamamlandi)) - Number(Boolean(b.tamamlandi)) || (a.tarih || '').localeCompare(b.tarih || ''));
+
+    if (!list.length) {
+      body.innerHTML = `<tr><td colspan="7" class="ph-empty-state">Kayıtlı takas görevi bulunamadı.</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = list
+      .map((t) => {
+        const done = Boolean(t.tamamlandi);
+        const turCls = t.tur === 'Verilecek' ? 'ph-badge-verilecek' : 'ph-badge-alinacak';
+        const st = t.status || (done ? 'Yapıldı' : 'Bekliyor');
+        const stCls = statusBadgeClass(st);
+        const stamp = formatShortStamp(t.updatedAt || t.createdAt);
+        return `
+          <tr>
+            <td data-label="Durum">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="task-check-btn" data-tk-toggle="${escapeHTML(t.id)}" aria-label="Takas tamamlandı işaretle" style="${done ? 'background:var(--accent);border-color:var(--accent);' : ''}">
+                  <svg viewBox="0 0 24 24" style="${done ? 'stroke-dashoffset:0;' : ''}"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                </button>
+                <button type="button" class="task-status-badge ${stCls}" data-tk-status="${escapeHTML(t.id)}" title="Durumu değiştir (Bekliyor / Yapıldı / Yapılmadı)">${escapeHTML(st)}</button>
+              </div>
+            </td>
+            <td data-label="Eczane"><strong class="${done ? 'tk-done-text' : ''}">${escapeHTML(t.eczane)}</strong>${stamp ? `<div class="item-corner-ts">${escapeHTML(stamp)}</div>` : ''}</td>
+            <td data-label="İlaç / Adet" class="${done ? 'tk-done-text' : ''}">${escapeHTML(t.ilac)}</td>
+            <td data-label="Tür"><span class="ph-badge ${turCls}">${escapeHTML(t.tur)}</span></td>
+            <td data-label="Tarih">${escapeHTML(formatReadableDate(t.tarih))}</td>
+            <td data-label="Not">${escapeHTML(t.not || '-')}</td>
+            <td data-label="İşlem">
+              <div class="ph-row-actions">
+                <button type="button" class="ph-action-btn promote" data-tk-promote="${escapeHTML(t.id)}" title="Haftalık Ajandaya ekle">📅 Ajanda</button>
+                <button type="button" class="ph-action-btn danger" data-tk-del="${escapeHTML(t.id)}">Sil</button>
               </div>
             </td>
           </tr>
@@ -852,7 +1067,7 @@
 
     const list = db.cache.eczaneNotlar
       .filter((n) => {
-        const haystack = `${n.baslik} ${n.icerik} ${n.tarih}`.toLowerCase();
+        const haystack = `${n.baslik} ${n.icerik} ${n.tarih} ${n.status || 'Bekliyor'}`.toLowerCase();
         if (localQ && !haystack.includes(localQ)) return false;
         if (globalQ && !haystack.includes(globalQ)) return false;
         return true;
@@ -860,28 +1075,116 @@
       .sort((a, b) => (b.tarih || '').localeCompare(a.tarih || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     if (!list.length) {
-      grid.innerHTML = `<div class="ph-empty-state" style="grid-column:1/-1;">Henüz gün veya devir notu eklenmemiş.</div>`;
+      grid.innerHTML = `<div class="ph-empty-state">Henüz gün veya devir notu eklenmemiş.</div>`;
       return;
     }
 
-    grid.innerHTML = list
-      .map(
-        (n) => `
-        <article class="ph-note-card">
-          <div class="ph-note-header">
-            <div>
-              <div class="ph-note-title">${escapeHTML(n.baslik)}</div>
-              <div class="ph-note-date">${escapeHTML(formatReadableDate(n.tarih))}</div>
-            </div>
+    // Tarih tarih grupla
+    const groups = new Map();
+    list.forEach((n) => {
+      const key = n.tarih || '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(n);
+    });
+
+    let html = '';
+    groups.forEach((items, dateKey) => {
+      const cardsHtml = items
+        .map((n) => {
+          const st = n.status || 'Bekliyor';
+          const stCls = statusBadgeClass(st);
+          const stamp = formatShortStamp(n.updatedAt || n.createdAt);
+          return `
+            <article class="ph-note-card">
+              <div class="ph-note-header">
+                <div style="min-width:0;flex:1;">
+                  <div class="ph-note-title">${escapeHTML(n.baslik)}</div>
+                  <div class="ph-note-date">${escapeHTML(formatReadableDate(n.tarih))}</div>
+                </div>
+                <button type="button" class="task-status-badge ${stCls}" data-en-status="${escapeHTML(n.id)}" title="Durumu değiştir (Bekliyor / Yapıldı / Yapılmadı)">${escapeHTML(st)}</button>
+              </div>
+              <div class="ph-note-body">${escapeHTML(n.icerik)}</div>
+              <div class="ph-note-footer">
+                <span class="item-corner-ts">${escapeHTML(stamp)}</span>
+                <div class="ph-note-footer-actions">
+                  <button type="button" class="ph-action-btn promote" data-en-promote="${escapeHTML(n.id)}" title="Bu notu Haftalık Ajandaya görev olarak gönder">📅 Ajandaya Aktar</button>
+                  <button type="button" class="ph-action-btn danger" data-en-del="${escapeHTML(n.id)}">Sil</button>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
+
+      html += `
+        <div class="ph-date-group">
+          <div class="ph-date-group-header">
+            <span class="ph-date-group-title">${escapeHTML(formatFullDayHeading(dateKey))}</span>
+            <span class="ph-date-group-count">${items.length} not</span>
           </div>
-          <div class="ph-note-body">${escapeHTML(n.icerik)}</div>
-          <div class="ph-note-footer">
-            <button type="button" class="ph-action-btn promote" data-en-promote="${escapeHTML(n.id)}" title="Bu notu Haftalık Ajandaya görev olarak gönder">📅 Ajandaya Aktar</button>
-            <button type="button" class="ph-action-btn danger" data-en-del="${escapeHTML(n.id)}">Sil</button>
-          </div>
-        </article>
-      `
-      )
+          <div class="pharmacy-notes-grid">${cardsHtml}</div>
+        </div>
+      `;
+    });
+
+    grid.innerHTML = html;
+  }
+
+  function renderHaberler() {
+    const body = document.getElementById('haberTableBody');
+    if (!body) return;
+
+    const localQ = (document.getElementById('hbSearch').value || '').trim().toLowerCase();
+    const globalQ = (state.searchQuery || '').toLowerCase();
+
+    const list = db.getHaberList()
+      .filter((h) => {
+        const st = h.status || (h.tamamlandi ? 'Haber Verildi' : 'Bekliyor');
+        if (state.haberFilter !== 'all' && st !== state.haberFilter) return false;
+        const haystack = `${h.isim} ${h.tel} ${h.not || ''} ${st}`.toLowerCase();
+        if (localQ && !haystack.includes(localQ)) return false;
+        if (globalQ && !haystack.includes(globalQ)) return false;
+        return true;
+      })
+      .sort((a, b) => Number(Boolean(a.tamamlandi)) - Number(Boolean(b.tamamlandi)) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+    if (!list.length) {
+      body.innerHTML = `<tr><td colspan="5" class="ph-empty-state">Kayıtlı kişi bulunamadı.</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = list
+      .map((h) => {
+        const done = Boolean(h.tamamlandi);
+        const st = h.status || (done ? 'Haber Verildi' : 'Bekliyor');
+        const stCls = st === 'Haber Verildi' ? 'st-yapildi' : st === 'Ulaşılamadı' ? 'st-yapilmadi' : 'st-bekliyor';
+        const stamp = formatShortStamp(h.updatedAt || h.createdAt);
+        const telHref = String(h.tel || '').replace(/[^\d+]/g, '');
+
+        return `
+          <tr>
+            <td data-label="Durum">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="task-check-btn" data-hb-toggle="${escapeHTML(h.id)}" aria-label="Haber verildi işaretle" style="${done ? 'background:var(--accent);border-color:var(--accent);' : ''}">
+                  <svg viewBox="0 0 24 24" style="${done ? 'stroke-dashoffset:0;' : ''}"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                </button>
+                <button type="button" class="task-status-badge ${stCls}" data-hb-status="${escapeHTML(h.id)}" title="Durumu değiştir (Bekliyor / Haber Verildi / Ulaşılamadı)">${escapeHTML(st)}</button>
+              </div>
+            </td>
+            <td data-label="İsim Soyisim"><strong class="${done ? 'tk-done-text' : ''}">${escapeHTML(h.isim)}</strong>${stamp ? `<div class="item-corner-ts">${escapeHTML(stamp)}</div>` : ''}</td>
+            <td data-label="Tel No">
+              <a href="tel:${escapeHTML(telHref)}" style="color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap;">📞 ${escapeHTML(h.tel)}</a>
+            </td>
+            <td data-label="Not">${escapeHTML(h.not || '-')}</td>
+            <td data-label="İşlem">
+              <div class="ph-row-actions">
+                <button type="button" class="ph-action-btn promote" data-hb-promote="${escapeHTML(h.id)}" title="Haftalık Ajandaya ekle">📅 Ajanda</button>
+                <button type="button" class="ph-action-btn danger" data-hb-del="${escapeHTML(h.id)}">Sil</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
       .join('');
   }
 
@@ -1061,6 +1364,52 @@
       .join('');
   }
 
+  /* ---------------- Sabit Notlar / SUT Render ---------------- */
+  function renderPinnedMemos() {
+    const memos = db.getPinnedMemos();
+    const badge = document.getElementById('pinnedNotesBadge');
+    if (badge) badge.textContent = memos.length;
+
+    const buildHTML = (emptyText) => {
+      if (!memos.length) {
+        return `<div class="day-empty-hint" style="padding:10px 4px;font-size:0.74rem;">${emptyText}</div>`;
+      }
+      return memos
+        .map((m) => {
+          const meta = MARKER_META[m.marker] || MARKER_META.med;
+          const stamp = formatShortStamp(m.updatedAt);
+          return `
+            <div class="pinned-memo-item ${meta.cls}">
+              <button type="button" class="pinned-memo-marker-btn" data-memo-marker="${escapeHTML(m.id)}" title="${meta.label} (değiştir)">${meta.icon}</button>
+              <div class="pinned-memo-text">
+                <div>${escapeHTML(m.text)}</div>
+                ${stamp ? `<div class="pinned-memo-meta">${escapeHTML(stamp)}</div>` : ''}
+              </div>
+              <button type="button" class="task-mini-action delete" data-memo-del="${escapeHTML(m.id)}" title="Sil">✕</button>
+            </div>
+          `;
+        })
+        .join('');
+    };
+
+    const ribbonList = document.getElementById('ribbonMemoList');
+    if (ribbonList) ribbonList.innerHTML = buildHTML('SUT veya sürekli hatırlamak istediğin notları buraya yaz.');
+    const drawerList = document.getElementById('drawerMemoList');
+    if (drawerList) drawerList.innerHTML = buildHTML('Henüz sabit not eklenmedi. Haftalar değişse de burada kalır.');
+  }
+
+  function openPinnedDrawer() {
+    renderPinnedMemos();
+    document.getElementById('pinnedDrawer').classList.add('open');
+    document.getElementById('pinnedDrawerBackdrop').classList.add('open');
+    setTimeout(() => document.getElementById('drawerMemoInput').focus(), 80);
+  }
+
+  function closePinnedDrawer() {
+    document.getElementById('pinnedDrawer').classList.remove('open');
+    document.getElementById('pinnedDrawerBackdrop').classList.remove('open');
+  }
+
   /* ---------------- Görev Modalı (Ekle / Düzenle) ---------------- */
   function openTaskModal(taskOrDefaults) {
     const modal = document.getElementById('taskModal');
@@ -1087,6 +1436,8 @@
       (state.selectedCategory !== 'all' ? state.selectedCategory : 'personal');
     document.getElementById('taskFormPriority').value =
       (taskOrDefaults && taskOrDefaults.priority) || 'medium';
+    document.getElementById('taskFormMarker').value =
+      (taskOrDefaults && taskOrDefaults.marker) || '';
 
     modal.classList.add('open');
     setTimeout(() => document.getElementById('taskFormTitle').focus(), 60);
@@ -1158,26 +1509,31 @@
       state.selectedCategory = btn.getAttribute('data-cat-filter');
       closeMobileSidebar();
       renderAll();
+    updateLastActivityDisplay();
     });
 
     // Genel Arama
     document.getElementById('globalSearchInput').addEventListener('input', (e) => {
       state.searchQuery = e.target.value.trim();
       renderAll();
+    updateLastActivityDisplay();
     });
 
     // Hafta Gezinme
     document.getElementById('prevWeekBtn').addEventListener('click', () => {
       state.currentMonday = addDays(state.currentMonday, -7);
       renderAll();
+    updateLastActivityDisplay();
     });
     document.getElementById('nextWeekBtn').addEventListener('click', () => {
       state.currentMonday = addDays(state.currentMonday, 7);
       renderAll();
+    updateLastActivityDisplay();
     });
     document.getElementById('todayWeekBtn').addEventListener('click', () => {
       state.currentMonday = getMondayOfDate(new Date());
       renderAll();
+    updateLastActivityDisplay();
     });
     const jumpDateBtn = document.getElementById('jumpDateBtn');
     if (jumpDateBtn) {
@@ -1192,6 +1548,7 @@
             if (d) {
               state.currentMonday = getMondayOfDate(d);
               renderAll();
+    updateLastActivityDisplay();
             }
           },
           { allowClear: false }
@@ -1209,6 +1566,10 @@
             ? 'rHasta'
             : state.activePhTab === 'raporlar'
             ? 'rpHasta'
+            : state.activePhTab === 'takas'
+            ? 'tkEczane'
+            : state.activePhTab === 'haber'
+            ? 'hbIsim'
             : 'enBaslik';
         const target = document.getElementById(focusId);
         if (target) {
@@ -1304,6 +1665,7 @@
 
       closeModal('quickInputModal');
       renderAll();
+    updateLastActivityDisplay();
     });
 
     // Haftalık Izgara Etkileşimleri + Sürükle & Bırak
@@ -1325,13 +1687,34 @@
       });
       input.value = '';
       renderAll();
+    updateLastActivityDisplay();
     });
 
     document.getElementById('viewScrollArea').addEventListener('click', async (e) => {
+      const markerBtn = e.target.closest('[data-cycle-task-marker]');
+      if (markerBtn) {
+        const updated = await db.cycleTaskMarker(markerBtn.getAttribute('data-cycle-task-marker'));
+        renderWeeklyCards();
+        if (updated) {
+          const m = MARKER_META[updated.marker];
+          showToast(m ? `${m.icon} ${m.label}` : 'Sembol kaldırıldı');
+        }
+        return;
+      }
+
+      const statusBtn = e.target.closest('[data-cycle-task-status]');
+      if (statusBtn) {
+        const updated = await db.cycleTaskStatus(statusBtn.getAttribute('data-cycle-task-status'));
+        renderAll();
+        if (updated) showToast(`Durum: ${updated.status}`);
+        return;
+      }
+
       const toggleBtn = e.target.closest('[data-toggle-task]');
       if (toggleBtn) {
         await db.toggleTask(toggleBtn.getAttribute('data-toggle-task'));
         renderAll();
+    updateLastActivityDisplay();
         return;
       }
 
@@ -1339,6 +1722,7 @@
       if (delBtn) {
         await db.deleteTask(delBtn.getAttribute('data-delete-task'));
         renderAll();
+    updateLastActivityDisplay();
         showToast('Görev silindi');
         return;
       }
@@ -1394,6 +1778,7 @@
       if (task && (task.date || '') !== newDate) {
         await db.moveTaskToDate(taskId, newDate);
         renderAll();
+    updateLastActivityDisplay();
         showToast(`Görev taşındı → ${formatReadableDate(newDate)}`);
       }
     });
@@ -1412,11 +1797,13 @@
         date: document.getElementById('taskFormDate').value || '',
         time: document.getElementById('taskFormTime').value || '',
         category: document.getElementById('taskFormCategory').value || 'personal',
-        priority: document.getElementById('taskFormPriority').value || 'medium'
+        priority: document.getElementById('taskFormPriority').value || 'medium',
+        marker: document.getElementById('taskFormMarker').value || ''
       });
 
       closeModal('taskModal');
       renderAll();
+    updateLastActivityDisplay();
       showToast(id ? 'Görev güncellendi' : 'Görev planlandı');
     });
 
@@ -1426,6 +1813,7 @@
       await db.deleteTask(id);
       closeModal('taskModal');
       renderAll();
+    updateLastActivityDisplay();
       showToast('Görev silindi');
     });
 
@@ -1443,22 +1831,42 @@
       const ucretDurum = document.getElementById('rUcretDurum').value;
       const ucretTutar =
         ucretDurum === 'Alındı' ? parseFloat(document.getElementById('rUcretTutar').value) || 0 : 0;
+      const tarihVal = document.getElementById('rTarih').value || formatISODate(new Date());
 
       await db.saveRecete({
         hasta: document.getElementById('rHasta').value.trim(),
         no: document.getElementById('rNo').value.trim(),
         kurum: document.getElementById('rKurum').value,
+        tarih: tarihVal,
         durum: document.getElementById('rDurum').value,
         ucretDurum,
         ucretTutar,
         not: document.getElementById('rNot').value.trim()
       });
 
+      const d = parseISODateLocal(tarihVal);
+      if (d) state.receteMonday = getMondayOfDate(d);
+
       e.target.reset();
+      document.getElementById('rTarih').value = formatISODate(new Date());
+      if (window.DefterimDatePicker) window.DefterimDatePicker.syncDisplay(document.getElementById('rTarih'));
       toggleUcretTutarField();
       renderSidebarBadges();
       renderPharmacyView();
       showToast('Reçete kaydı eklendi');
+    });
+
+    document.getElementById('recetePrevWeekBtn').addEventListener('click', () => {
+      state.receteMonday = addDays(state.receteMonday, -7);
+      renderReceteler();
+    });
+    document.getElementById('receteTodayWeekBtn').addEventListener('click', () => {
+      state.receteMonday = getMondayOfDate(new Date());
+      renderReceteler();
+    });
+    document.getElementById('receteNextWeekBtn').addEventListener('click', () => {
+      state.receteMonday = addDays(state.receteMonday, 7);
+      renderReceteler();
     });
 
     document.getElementById('receteStatusPills').addEventListener('click', (e) => {
@@ -1471,7 +1879,15 @@
 
     document.getElementById('rSearch').addEventListener('input', renderReceteler);
 
-    document.getElementById('receteTableBody').addEventListener('click', async (e) => {
+    document.getElementById('receteWeeklyGrid').addEventListener('click', async (e) => {
+      const doneBtn = e.target.closest('[data-rec-done]');
+      if (doneBtn) {
+        const updated = await db.toggleReceteDone(doneBtn.getAttribute('data-rec-done'));
+        renderSidebarBadges();
+        renderPharmacyView();
+        if (updated) showToast(updated.durum === 'Girildi' ? 'Reçete halledildi ✓' : 'Reçete bekliyor durumuna alındı');
+        return;
+      }
       const cycleBtn = e.target.closest('[data-rec-cycle]');
       if (cycleBtn) {
         const updated = await db.cycleReceteStatus(cycleBtn.getAttribute('data-rec-cycle'));
@@ -1495,35 +1911,27 @@
           await db.saveTask({
             title: `Reçete takibi: ${rec.hasta}${rec.no ? ` (${rec.no})` : ''}`,
             description: `${rec.kurum} • ${rec.durum}${rec.not ? ` — ${rec.not}` : ''}`,
-            date: formatISODate(new Date()),
+            date: rec.tarih || formatISODate(new Date()),
             category: 'work',
             priority: rec.durum === 'Bekliyor' ? 'high' : 'medium'
           });
           renderSidebarBadges();
           updateWeeklyProgressRing();
-          showToast('Reçete bugünün Haftalık Ajandasına eklendi');
+          showToast('Reçete Haftalık Ajandaya eklendi');
         }
       }
     });
 
     document.getElementById('raporForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const tarihEl = document.getElementById('rpTarih');
-      if (!tarihEl.value) {
-        showToast('Lütfen rapor bitiş tarihini seçin');
-        if (window.DefterimDatePicker) window.DefterimDatePicker.openForInput(tarihEl);
-        return;
-      }
       await db.saveRapor({
         hasta: document.getElementById('rpHasta').value.trim(),
-        ilac: document.getElementById('rpIlac').value.trim(),
-        tarih: tarihEl.value,
+        grup: document.getElementById('rpGrup').value,
         not: document.getElementById('rpNot').value.trim(),
         kontrolEdildi: false
       });
 
       e.target.reset();
-      if (window.DefterimDatePicker) window.DefterimDatePicker.syncDisplay(tarihEl);
       renderSidebarBadges();
       renderPharmacyView();
       showToast('Rapor takip kaydı eklendi');
@@ -1561,15 +1969,153 @@
         const rap = db.cache.raporlar.find((r) => r.id === promoteBtn.getAttribute('data-rap-promote'));
         if (rap) {
           await db.saveTask({
-            title: `Rapor kontrol: ${rap.hasta} — ${rap.ilac}`,
-            description: rap.not || `Bitiş tarihi: ${rap.tarih}`,
-            date: rap.tarih || formatISODate(new Date()),
+            title: `Rapor kontrol: ${rap.hasta} — ${rap.grup || 'A Grubu'}`,
+            description: rap.not || '',
+            date: formatISODate(new Date()),
             category: 'work',
-            priority: getDaysLeft(rap.tarih) <= 7 ? 'high' : 'medium'
+            priority: 'medium'
           });
           renderSidebarBadges();
           updateWeeklyProgressRing();
           showToast('Rapor hatırlatması Haftalık Ajandaya eklendi');
+        }
+      }
+    });
+
+    document.getElementById('takasForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await db.saveTakas({
+        eczane: document.getElementById('tkEczane').value.trim(),
+        ilac: document.getElementById('tkIlac').value.trim(),
+        tur: document.getElementById('tkTur').value,
+        tarih: document.getElementById('tkTarih').value || formatISODate(new Date()),
+        not: document.getElementById('tkNot').value.trim(),
+        tamamlandi: false
+      });
+
+      e.target.reset();
+      document.getElementById('tkTarih').value = formatISODate(new Date());
+      if (window.DefterimDatePicker) window.DefterimDatePicker.syncDisplay(document.getElementById('tkTarih'));
+      renderSidebarBadges();
+      renderTakaslar();
+      showToast('Takas görevi eklendi');
+    });
+
+    document.getElementById('takasFilterPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tk-filter]');
+      if (!btn) return;
+      state.takasFilter = btn.getAttribute('data-tk-filter');
+      document.querySelectorAll('#takasFilterPills .seg-pill').forEach((p) => p.classList.toggle('active', p === btn));
+      renderTakaslar();
+    });
+
+    document.getElementById('tkSearch').addEventListener('input', renderTakaslar);
+
+    document.getElementById('takasTableBody').addEventListener('click', async (e) => {
+      const statusBtn = e.target.closest('[data-tk-status]');
+      if (statusBtn) {
+        const updated = await db.cycleTakasStatus(statusBtn.getAttribute('data-tk-status'));
+        renderSidebarBadges();
+        renderTakaslar();
+        if (updated) showToast(`Takas durumu: ${updated.status}`);
+        return;
+      }
+      const toggleBtn = e.target.closest('[data-tk-toggle]');
+      if (toggleBtn) {
+        const updated = await db.toggleTakas(toggleBtn.getAttribute('data-tk-toggle'));
+        renderSidebarBadges();
+        renderTakaslar();
+        if (updated) showToast(updated.tamamlandi ? 'Takas tamamlandı ✓' : 'Takas bekliyor durumuna alındı');
+        return;
+      }
+      const delBtn = e.target.closest('[data-tk-del]');
+      if (delBtn) {
+        await db.deleteTakas(delBtn.getAttribute('data-tk-del'));
+        renderSidebarBadges();
+        renderTakaslar();
+        showToast('Takas görevi silindi');
+        return;
+      }
+      const promoteBtn = e.target.closest('[data-tk-promote]');
+      if (promoteBtn) {
+        const tk = db.cache.takaslar.find((t) => t.id === promoteBtn.getAttribute('data-tk-promote'));
+        if (tk) {
+          await db.saveTask({
+            title: `Takas (${tk.tur}): ${tk.eczane} — ${tk.ilac}`,
+            description: tk.not || '',
+            date: tk.tarih || formatISODate(new Date()),
+            category: 'work',
+            priority: 'medium'
+          });
+          renderSidebarBadges();
+          updateWeeklyProgressRing();
+          showToast('Takas görevi Haftalık Ajandaya eklendi');
+        }
+      }
+    });
+
+    document.getElementById('haberForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await db.saveHaber({
+        isim: document.getElementById('hbIsim').value.trim(),
+        tel: document.getElementById('hbTel').value.trim(),
+        not: document.getElementById('hbNot').value.trim()
+      });
+      e.target.reset();
+      renderSidebarBadges();
+      renderHaberler();
+      showToast('Kişi listeye eklendi');
+    });
+
+    document.getElementById('haberFilterPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-hb-filter]');
+      if (!btn) return;
+      state.haberFilter = btn.getAttribute('data-hb-filter');
+      document.querySelectorAll('#haberFilterPills .seg-pill').forEach((p) => p.classList.toggle('active', p === btn));
+      renderHaberler();
+    });
+
+    document.getElementById('hbSearch').addEventListener('input', renderHaberler);
+
+    document.getElementById('haberTableBody').addEventListener('click', async (e) => {
+      const statusBtn = e.target.closest('[data-hb-status]');
+      if (statusBtn) {
+        const updated = await db.cycleHaberStatus(statusBtn.getAttribute('data-hb-status'));
+        renderSidebarBadges();
+        renderHaberler();
+        if (updated) showToast(`Durum: ${updated.status}`);
+        return;
+      }
+      const toggleBtn = e.target.closest('[data-hb-toggle]');
+      if (toggleBtn) {
+        const updated = await db.toggleHaberDone(toggleBtn.getAttribute('data-hb-toggle'));
+        renderSidebarBadges();
+        renderHaberler();
+        if (updated) showToast(updated.tamamlandi ? 'Haber verildi ✓' : 'Bekliyor durumuna alındı');
+        return;
+      }
+      const delBtn = e.target.closest('[data-hb-del]');
+      if (delBtn) {
+        await db.deleteHaber(delBtn.getAttribute('data-hb-del'));
+        renderSidebarBadges();
+        renderHaberler();
+        showToast('Kayıt silindi');
+        return;
+      }
+      const promoteBtn = e.target.closest('[data-hb-promote]');
+      if (promoteBtn) {
+        const hb = db.getHaberList().find((h) => h.id === promoteBtn.getAttribute('data-hb-promote'));
+        if (hb) {
+          await db.saveTask({
+            title: `Haber ver: ${hb.isim} (${hb.tel})`,
+            description: hb.not || '',
+            date: formatISODate(new Date()),
+            category: 'work',
+            priority: 'medium'
+          });
+          renderSidebarBadges();
+          updateWeeklyProgressRing();
+          showToast('Kayıt Haftalık Ajandaya eklendi');
         }
       }
     });
@@ -1594,6 +2140,13 @@
     document.getElementById('enSearch').addEventListener('input', renderEczaneNotlar);
 
     document.getElementById('eczaneNotesGrid').addEventListener('click', async (e) => {
+      const statusBtn = e.target.closest('[data-en-status]');
+      if (statusBtn) {
+        const updated = await db.cycleEczaneNotStatus(statusBtn.getAttribute('data-en-status'));
+        renderPharmacyView();
+        if (updated) showToast(`Not durumu: ${updated.status}`);
+        return;
+      }
       const delBtn = e.target.closest('[data-en-del]');
       if (delBtn) {
         await db.deleteEczaneNot(delBtn.getAttribute('data-en-del'));
@@ -1827,6 +2380,7 @@
       await db.deleteNote(state.activeNoteId);
       state.activeNoteId = db.cache.notes[0] ? db.cache.notes[0].id : null;
       renderAll();
+    updateLastActivityDisplay();
       showToast('Defter sayfası silindi');
     });
 
@@ -1905,12 +2459,53 @@
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
         closeMobileSidebar();
+        closePinnedDrawer();
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         document.getElementById('globalSearchInput').focus();
       }
     });
+
+    // Sabit Notlar / SUT Çekmecesi & Formlar
+    document.getElementById('pinnedNotesBtn').addEventListener('click', openPinnedDrawer);
+    document.getElementById('pinnedDrawerCloseBtn').addEventListener('click', closePinnedDrawer);
+    document.getElementById('pinnedDrawerBackdrop').addEventListener('click', closePinnedDrawer);
+
+    const bindMemoForm = (formId, inputId, markerId) => {
+      const form = document.getElementById(formId);
+      if (!form) return;
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const input = document.getElementById(inputId);
+        const marker = document.getElementById(markerId).value || 'med';
+        const text = (input.value || '').trim();
+        if (!text) return;
+        await db.savePinnedMemo({ text, marker });
+        input.value = '';
+        renderPinnedMemos();
+        showToast('Sabit not eklendi');
+      });
+    };
+    bindMemoForm('ribbonMemoForm', 'ribbonMemoInput', 'ribbonMemoMarker');
+    bindMemoForm('drawerMemoForm', 'drawerMemoInput', 'drawerMemoMarker');
+
+    const handleMemoListClick = async (e) => {
+      const markerBtn = e.target.closest('[data-memo-marker]');
+      if (markerBtn) {
+        await db.cyclePinnedMemoMarker(markerBtn.getAttribute('data-memo-marker'));
+        renderPinnedMemos();
+        return;
+      }
+      const delBtn = e.target.closest('[data-memo-del]');
+      if (delBtn) {
+        await db.deletePinnedMemo(delBtn.getAttribute('data-memo-del'));
+        renderPinnedMemos();
+        showToast('Sabit not silindi');
+      }
+    };
+    document.getElementById('ribbonMemoList').addEventListener('click', handleMemoListClick);
+    document.getElementById('drawerMemoList').addEventListener('click', handleMemoListClick);
   }
 
   /* ---------------- Not Defteri Yardımcıları ---------------- */
@@ -1931,6 +2526,7 @@
       switchView('notebook');
     } else {
       renderAll();
+    updateLastActivityDisplay();
     }
     setTimeout(() => document.getElementById('noteTitleInput').focus(), 60);
   }

@@ -4,7 +4,7 @@
 
 (function (global) {
   const DB_NAME = 'DefterimPlannerDB';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const MIRROR_KEY = 'defterim_db_mirror_v2';
   const LEGACY_MIRROR_KEY = 'defterim_db_mirror_v1';
 
@@ -67,6 +67,7 @@
         receteler: [],
         raporlar: [],
         eczaneNotlar: [],
+        takaslar: [],
         settings: {
           theme: 'sage',
           categories: DEFAULT_CATEGORIES.slice(),
@@ -182,6 +183,9 @@
           if (!db.objectStoreNames.contains('eczaneNotlar')) {
             db.createObjectStore('eczaneNotlar', { keyPath: 'id' });
           }
+          if (!db.objectStoreNames.contains('takaslar')) {
+            db.createObjectStore('takaslar', { keyPath: 'id' });
+          }
         };
 
         req.onsuccess = (e) => resolve(e.target.result);
@@ -203,7 +207,7 @@
     }
 
     async _loadFromIndexedDB() {
-      const [tasks, notes, habits, weeklyArr, settingsArr, receteler, raporlar, eczaneNotlar] = await Promise.all([
+      const [tasks, notes, habits, weeklyArr, settingsArr, receteler, raporlar, eczaneNotlar, takaslar] = await Promise.all([
         this._getAllFromStore('tasks'),
         this._getAllFromStore('notes'),
         this._getAllFromStore('habits'),
@@ -211,7 +215,8 @@
         this._getAllFromStore('settings'),
         this._getAllFromStore('receteler'),
         this._getAllFromStore('raporlar'),
-        this._getAllFromStore('eczaneNotlar')
+        this._getAllFromStore('eczaneNotlar'),
+        this._getAllFromStore('takaslar')
       ]);
 
       // Eğer IndexedDB tamamen boşsa ancak LocalStorage yedeği varsa oradan kurtar
@@ -229,6 +234,7 @@
       this.cache.receteler = receteler;
       this.cache.raporlar = raporlar;
       this.cache.eczaneNotlar = eczaneNotlar;
+      this.cache.takaslar = takaslar;
 
       const metaMap = {};
       weeklyArr.forEach((item) => {
@@ -256,6 +262,7 @@
           this.cache.receteler = Array.isArray(parsed.receteler) ? parsed.receteler : [];
           this.cache.raporlar = Array.isArray(parsed.raporlar) ? parsed.raporlar : [];
           this.cache.eczaneNotlar = Array.isArray(parsed.eczaneNotlar) ? parsed.eczaneNotlar : [];
+          this.cache.takaslar = Array.isArray(parsed.takaslar) ? parsed.takaslar : [];
           this.cache.weeklyMeta = parsed.weeklyMeta || {};
           this.cache.settings = Object.assign({}, this.cache.settings, parsed.settings || {});
           return true;
@@ -321,7 +328,7 @@
         if (!suppressCloudNotify) this._notifySaved();
         return;
       }
-      const storeNames = ['tasks', 'notes', 'habits', 'weeklyMeta', 'settings', 'receteler', 'raporlar', 'eczaneNotlar']
+      const storeNames = ['tasks', 'notes', 'habits', 'weeklyMeta', 'settings', 'receteler', 'raporlar', 'eczaneNotlar', 'takaslar']
         .filter((name) => this.db.objectStoreNames.contains(name));
 
       await new Promise((resolve, reject) => {
@@ -360,6 +367,10 @@
           const enStore = tx.objectStore('eczaneNotlar');
           this.cache.eczaneNotlar.forEach((en) => enStore.put(en));
         }
+        if (storeNames.includes('takaslar')) {
+          const tkStore = tx.objectStore('takaslar');
+          this.cache.takaslar.forEach((tk) => tkStore.put(tk));
+        }
 
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -380,17 +391,34 @@
       let record;
 
       if (idx >= 0) {
-        record = Object.assign({}, this.cache.tasks[idx], taskInput, { updatedAt: now });
+        const prev = this.cache.tasks[idx];
+        const nextDate = taskInput.date !== undefined ? (taskInput.date || '') : (prev.date || '');
+        const prevDate = prev.date || '';
+        const transferMeta =
+          prevDate !== nextDate
+            ? { movedFrom: prevDate, movedTo: nextDate, movedAt: now }
+            : {};
+        const nextCompleted = taskInput.completed !== undefined ? Boolean(taskInput.completed) : Boolean(prev.completed);
+        const nextStatus = taskInput.status || (nextCompleted ? 'Yapıldı' : (prev.status === 'Yapılmadı' ? 'Yapılmadı' : 'Bekliyor'));
+        record = Object.assign({}, prev, taskInput, transferMeta, {
+          date: nextDate,
+          completed: nextStatus === 'Yapıldı',
+          status: nextStatus,
+          updatedAt: now
+        });
         this.cache.tasks[idx] = record;
       } else {
+        const completed = Boolean(taskInput.completed);
         record = {
           id: taskInput.id || uid('task'),
           title: (taskInput.title || '').trim(),
           description: (taskInput.description || '').trim(),
           date: taskInput.date || '',
           time: taskInput.time || '',
-          completed: Boolean(taskInput.completed),
+          completed,
+          status: taskInput.status || (completed ? 'Yapıldı' : 'Bekliyor'),
           priority: taskInput.priority || 'medium',
+          marker: taskInput.marker || '',
           category: taskInput.category || 'personal',
           order: typeof taskInput.order === 'number' ? taskInput.order : Date.now(),
           createdAt: now,
@@ -407,6 +435,19 @@
       const task = this.cache.tasks.find((t) => t.id === taskId);
       if (!task) return null;
       task.completed = !task.completed;
+      task.status = task.completed ? 'Yapıldı' : 'Bekliyor';
+      task.updatedAt = new Date().toISOString();
+      await this._putStore('tasks', task);
+      return task;
+    }
+
+    async cycleTaskStatus(taskId) {
+      const task = this.cache.tasks.find((t) => t.id === taskId);
+      if (!task) return null;
+      const cur = task.status || (task.completed ? 'Yapıldı' : 'Bekliyor');
+      const order = ['Bekliyor', 'Yapıldı', 'Yapılmadı'];
+      task.status = order[(order.indexOf(cur) + 1) % order.length];
+      task.completed = task.status === 'Yapıldı';
       task.updatedAt = new Date().toISOString();
       await this._putStore('tasks', task);
       return task;
@@ -415,7 +456,14 @@
     async moveTaskToDate(taskId, newDate) {
       const task = this.cache.tasks.find((t) => t.id === taskId);
       if (!task) return null;
-      task.date = newDate || '';
+      const prevDate = task.date || '';
+      const nextDate = newDate || '';
+      if (prevDate !== nextDate) {
+        task.movedFrom = prevDate;
+        task.movedTo = nextDate;
+        task.movedAt = new Date().toISOString();
+      }
+      task.date = nextDate;
       task.updatedAt = new Date().toISOString();
       await this._putStore('tasks', task);
       return task;
@@ -424,6 +472,55 @@
     async deleteTask(taskId) {
       this.cache.tasks = this.cache.tasks.filter((t) => t.id !== taskId);
       await this._deleteStore('tasks', taskId);
+    }
+
+    async cycleTaskMarker(taskId) {
+      const task = this.cache.tasks.find((t) => t.id === taskId);
+      if (!task) return null;
+      const order = ['', 'urgent', 'star', 'warn', 'pin', 'med'];
+      const cur = task.marker || '';
+      task.marker = order[(order.indexOf(cur) + 1) % order.length];
+      task.updatedAt = new Date().toISOString();
+      await this._putStore('tasks', task);
+      return task;
+    }
+
+    /* ---------------- Sabit Notlar / SUT (Haftadan Bağımsız) ---------------- */
+    getPinnedMemos() {
+      return Array.isArray(this.cache.settings.pinnedMemos) ? this.cache.settings.pinnedMemos : [];
+    }
+
+    async savePinnedMemo(input) {
+      const list = this.getPinnedMemos().slice();
+      const now = new Date().toISOString();
+      const record = {
+        id: input.id || uid('memo'),
+        text: (input.text || '').trim(),
+        marker: input.marker || 'med',
+        updatedAt: now
+      };
+      if (!record.text) return null;
+      const idx = list.findIndex((m) => m.id === record.id);
+      if (idx >= 0) list[idx] = record;
+      else list.unshift(record);
+      await this.saveSetting('pinnedMemos', list);
+      return record;
+    }
+
+    async cyclePinnedMemoMarker(id) {
+      const list = this.getPinnedMemos().slice();
+      const item = list.find((m) => m.id === id);
+      if (!item) return null;
+      const order = ['med', 'urgent', 'star', 'warn', 'pin'];
+      item.marker = order[(order.indexOf(item.marker || 'med') + 1) % order.length];
+      item.updatedAt = new Date().toISOString();
+      await this.saveSetting('pinnedMemos', list);
+      return item;
+    }
+
+    async deletePinnedMemo(id) {
+      const list = this.getPinnedMemos().filter((m) => m.id !== id);
+      await this.saveSetting('pinnedMemos', list);
     }
 
     /* ---------------- Not Defteri (Notes CRUD) ---------------- */
@@ -474,6 +571,7 @@
         record = Object.assign({}, this.cache.receteler[idx], input, {
           ucretDurum,
           ucretTutar,
+          tarih: input.tarih !== undefined ? input.tarih : (this.cache.receteler[idx].tarih || formatISODate(new Date())),
           updatedAt: now
         });
         this.cache.receteler[idx] = record;
@@ -483,6 +581,7 @@
           hasta: (input.hasta || '').trim(),
           no: (input.no || '').trim(),
           kurum: input.kurum || 'SGK',
+          tarih: input.tarih || formatISODate(new Date()),
           durum: input.durum || 'Bekliyor',
           ucretDurum,
           ucretTutar,
@@ -495,6 +594,15 @@
 
       await this._putStore('receteler', record);
       return record;
+    }
+
+    async toggleReceteDone(id) {
+      const item = this.cache.receteler.find((r) => r.id === id);
+      if (!item) return null;
+      item.durum = item.durum === 'Girildi' ? 'Bekliyor' : 'Girildi';
+      item.updatedAt = new Date().toISOString();
+      await this._putStore('receteler', item);
+      return item;
     }
 
     async cycleReceteStatus(id) {
@@ -526,8 +634,7 @@
         record = {
           id: input.id || uid('rap'),
           hasta: (input.hasta || '').trim(),
-          ilac: (input.ilac || '').trim(),
-          tarih: input.tarih || formatISODate(new Date()),
+          grup: input.grup || 'A Grubu',
           not: (input.not || '').trim(),
           kontrolEdildi: Boolean(input.kontrolEdildi),
           createdAt: now,
@@ -554,6 +661,126 @@
       await this._deleteStore('raporlar', id);
     }
 
+    /* ---------------- Eczane: Takas Görevleri CRUD ---------------- */
+    async saveTakas(input) {
+      const now = new Date().toISOString();
+      const idx = this.cache.takaslar.findIndex((t) => t.id === input.id);
+      let record;
+
+      if (idx >= 0) {
+        record = Object.assign({}, this.cache.takaslar[idx], input, { updatedAt: now });
+        this.cache.takaslar[idx] = record;
+      } else {
+        record = {
+          id: input.id || uid('tks'),
+          eczane: (input.eczane || '').trim(),
+          ilac: (input.ilac || '').trim(),
+          tur: input.tur === 'Verilecek' ? 'Verilecek' : 'Alınacak',
+          tarih: input.tarih || formatISODate(new Date()),
+          not: (input.not || '').trim(),
+          tamamlandi: Boolean(input.tamamlandi),
+          createdAt: now,
+          updatedAt: now
+        };
+        this.cache.takaslar.unshift(record);
+      }
+
+      await this._putStore('takaslar', record);
+      return record;
+    }
+
+    async toggleTakas(id) {
+      const item = this.cache.takaslar.find((t) => t.id === id);
+      if (!item) return null;
+      item.tamamlandi = !item.tamamlandi;
+      item.status = item.tamamlandi ? 'Yapıldı' : 'Bekliyor';
+      item.updatedAt = new Date().toISOString();
+      await this._putStore('takaslar', item);
+      return item;
+    }
+
+    async cycleTakasStatus(id) {
+      const item = this.cache.takaslar.find((t) => t.id === id);
+      if (!item) return null;
+      const cur = item.status || (item.tamamlandi ? 'Yapıldı' : 'Bekliyor');
+      const order = ['Bekliyor', 'Yapıldı', 'Yapılmadı'];
+      item.status = order[(order.indexOf(cur) + 1) % order.length];
+      item.tamamlandi = item.status === 'Yapıldı';
+      item.updatedAt = new Date().toISOString();
+      await this._putStore('takaslar', item);
+      return item;
+    }
+
+    async deleteTakas(id) {
+      this.cache.takaslar = this.cache.takaslar.filter((t) => t.id !== id);
+      await this._deleteStore('takaslar', id);
+    }
+
+    /* ---------------- Eczane: Haber Verilecekler (Ayarlar İçinde Otomatik Senkron) ---------------- */
+    getHaberList() {
+      return Array.isArray(this.cache.settings.haberVerilecekler)
+        ? this.cache.settings.haberVerilecekler
+        : [];
+    }
+
+    async saveHaber(input) {
+      const list = this.getHaberList().slice();
+      const now = new Date().toISOString();
+      const idx = list.findIndex((h) => h.id === input.id);
+      let record;
+
+      if (idx >= 0) {
+        record = Object.assign({}, list[idx], input, { updatedAt: now });
+        list[idx] = record;
+      } else {
+        const status = input.status || 'Bekliyor';
+        record = {
+          id: input.id || uid('hbr'),
+          isim: (input.isim || '').trim(),
+          tel: (input.tel || '').trim(),
+          not: (input.not || '').trim(),
+          status,
+          tamamlandi: status === 'Haber Verildi',
+          createdAt: now,
+          updatedAt: now
+        };
+        list.unshift(record);
+      }
+
+      await this.saveSetting('haberVerilecekler', list);
+      return record;
+    }
+
+    async toggleHaberDone(id) {
+      const list = this.getHaberList().slice();
+      const item = list.find((h) => h.id === id);
+      if (!item) return null;
+      const nextDone = !item.tamamlandi;
+      item.tamamlandi = nextDone;
+      item.status = nextDone ? 'Haber Verildi' : 'Bekliyor';
+      item.updatedAt = new Date().toISOString();
+      await this.saveSetting('haberVerilecekler', list);
+      return item;
+    }
+
+    async cycleHaberStatus(id) {
+      const list = this.getHaberList().slice();
+      const item = list.find((h) => h.id === id);
+      if (!item) return null;
+      const cur = item.status || (item.tamamlandi ? 'Haber Verildi' : 'Bekliyor');
+      const order = ['Bekliyor', 'Haber Verildi', 'Ulaşılamadı'];
+      item.status = order[(order.indexOf(cur) + 1) % order.length];
+      item.tamamlandi = item.status === 'Haber Verildi';
+      item.updatedAt = new Date().toISOString();
+      await this.saveSetting('haberVerilecekler', list);
+      return item;
+    }
+
+    async deleteHaber(id) {
+      const list = this.getHaberList().filter((h) => h.id !== id);
+      await this.saveSetting('haberVerilecekler', list);
+    }
+
     /* ---------------- Eczane: Gün & Devir Notları CRUD ---------------- */
     async saveEczaneNot(input) {
       const now = new Date().toISOString();
@@ -569,6 +796,7 @@
           baslik: (input.baslik || '').trim(),
           tarih: input.tarih || formatISODate(new Date()),
           icerik: (input.icerik || '').trim(),
+          status: input.status || 'Bekliyor',
           createdAt: now,
           updatedAt: now
         };
@@ -577,6 +805,17 @@
 
       await this._putStore('eczaneNotlar', record);
       return record;
+    }
+
+    async cycleEczaneNotStatus(id) {
+      const item = this.cache.eczaneNotlar.find((n) => n.id === id);
+      if (!item) return null;
+      const cur = item.status || 'Bekliyor';
+      const order = ['Bekliyor', 'Yapıldı', 'Yapılmadı'];
+      item.status = order[(order.indexOf(cur) + 1) % order.length];
+      item.updatedAt = new Date().toISOString();
+      await this._putStore('eczaneNotlar', item);
+      return item;
     }
 
     async deleteEczaneNot(id) {
@@ -824,8 +1063,7 @@
     async seedPharmacySampleData() {
       const today = new Date();
       const todayISO = formatISODate(today);
-      const plus3ISO = formatISODate(addDays(today, 3));
-      const plus18ISO = formatISODate(addDays(today, 18));
+      const tomorrowISO = formatISODate(addDays(today, 1));
       const now = new Date().toISOString();
 
       this.cache.receteler = [
@@ -834,6 +1072,7 @@
           hasta: 'Ahmet Yılmaz',
           no: '2A8F9K1',
           kurum: 'SGK',
+          tarih: tomorrowISO,
           durum: 'Bekliyor',
           ucretDurum: 'Alındı',
           ucretTutar: 150,
@@ -846,6 +1085,7 @@
           hasta: 'Zeynep Kaya',
           no: '4M7P2X9',
           kurum: 'Özel Sigorta',
+          tarih: todayISO,
           durum: 'Girildi',
           ucretDurum: 'Alınmadı',
           ucretTutar: 0,
@@ -859,8 +1099,7 @@
         {
           id: uid('rap'),
           hasta: 'Ayşe Demir',
-          ilac: 'Diyabet / İnsülin raporu',
-          tarih: plus3ISO,
+          grup: 'A Grubu',
           not: 'Hasta telefonla aranıp hatırlatma yapılacak.',
           kontrolEdildi: false,
           createdAt: now,
@@ -869,10 +1108,23 @@
         {
           id: uid('rap'),
           hasta: 'Mehmet Öz',
-          ilac: 'Hipertansiyon raporu',
-          tarih: plus18ISO,
+          grup: 'C Grubu',
           not: 'Kontrol muayenesi sonrası yenilenecek.',
           kontrolEdildi: false,
+          createdAt: now,
+          updatedAt: now
+        }
+      ];
+
+      this.cache.takaslar = [
+        {
+          id: uid('tks'),
+          eczane: 'Merkez Eczanesi',
+          ilac: 'Augmentin 1000 mg (2 kutu)',
+          tur: 'Alınacak',
+          tarih: todayISO,
+          not: 'Öğleden sonra kurye ile alınacak.',
+          tamamlandi: false,
           createdAt: now,
           updatedAt: now
         }
@@ -915,6 +1167,7 @@
       this.cache.receteler = Array.isArray(source.receteler) ? source.receteler : [];
       this.cache.raporlar = Array.isArray(source.raporlar) ? source.raporlar : [];
       this.cache.eczaneNotlar = Array.isArray(source.eczaneNotlar) ? source.eczaneNotlar : [];
+      this.cache.takaslar = Array.isArray(source.takaslar) ? source.takaslar : [];
       this.cache.weeklyMeta = source.weeklyMeta && typeof source.weeklyMeta === 'object' ? source.weeklyMeta : {};
       this.cache.settings = Object.assign({}, this.cache.settings, source.settings || {}, {
         seeded: true,
